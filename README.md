@@ -30,3 +30,6 @@ Fixed invalid title-validation regex found in CI. Added a bounded HTTP cache (ho
 
 ## Native filter and navigation improvements
 Filter options preserve HTML optgroups and render lazily, separate form drafts survive switching, disabled fieldsets are excluded, explicit empty choices are submitted, and back navigation retains its original root and visited pages. Appended directory groups stay consistent, and refreshed detail metadata updates saved favorites. No live dynamic endpoints are verified in this change.
+
+## Information architecture (website-led)
+Home keeps search, standalone sort, advanced filters, shortcut tags and a single ranking entry. Ranking is a dedicated route with time-period links discovered from the website. Directory only contains tags/categories, people and makers, never sorting or ratings. Detail separates metadata, related categories and related entries. Personal history, settings and diagnostics live under My. Advanced filters are ordered by their semantic role and expanded inline; actual values and requests remain source-defined. Website HTML text was reviewed; pixel-level layout, JavaScript-only filter endpoints and device validation remain unverified.

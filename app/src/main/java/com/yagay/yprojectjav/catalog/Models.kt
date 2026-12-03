@@ -13,3 +13,28 @@ interface CatalogSource {
     fun apply(form: FilterForm, selected: Map<String, Set<String>>): String
     suspend fun load(url: String): CatalogPage
 }
+
+enum class FilterKind(val display: String) {
+    SEARCH("搜索关键词"), SORT("排序方式"), UPDATED("更新时间"), RATING("编辑评分"),
+    PERSON("演员"), MAKER("制作商"), TAG("标签"), OTHER("其他选项")
+}
+fun Filter.kind(): FilterKind {
+    val name = (key + " " + label).lowercase()
+    return when {
+        listOf("actress", "actor", "performer", "演员").any { it in name } -> if ("searchterm" in key.lowercase()) FilterKind.SEARCH else FilterKind.PERSON
+        listOf("maker", "studio", "制作商").any { it in name } -> FilterKind.MAKER
+        listOf("tag", "genre", "category", "标签").any { it in name } -> FilterKind.TAG
+        listOf("sort", "order", "排序").any { it in name } -> FilterKind.SORT
+        listOf("updated", "update", "更新时间").any { it in name } -> FilterKind.UPDATED
+        listOf("rate", "rating", "score", "评分").any { it in name } -> FilterKind.RATING
+        listOf("search", "keyword", "query", "搜索").any { it in name } -> FilterKind.SEARCH
+        else -> FilterKind.OTHER
+    }
+}
+fun Filter.displayLabel(): String = if (kind() == FilterKind.OTHER) label else kind().display
+fun CatalogPage.sortControl(): Pair<FilterForm, Filter>? =
+    forms.firstNotNullOfOrNull { form -> form.fields.firstOrNull { it.kind() == FilterKind.SORT && !it.text && !it.multiple && it.options.isNotEmpty() }?.let { form to it } }
+fun CatalogPage.orderedForms(): List<FilterForm> =
+    forms.sortedByDescending { form -> form.fields.map { it.kind() }.filter { it != FilterKind.OTHER && it != FilterKind.SEARCH }.distinct().size }
+fun NavLink.isDirectory(): Boolean = ProjectSource.groupOf(url) in setOf("演员", "制作商", "标签与分类")
+fun CatalogPage.isRanking(): Boolean = ProjectSource.groupOf(url) == "排行榜"

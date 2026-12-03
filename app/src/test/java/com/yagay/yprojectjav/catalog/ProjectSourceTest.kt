@@ -67,6 +67,15 @@ class ProjectSourceTest {
         assertEquals(2, f.fields.single().options.size)
         assertTrue(ProjectSource().apply(f, mapOf("sort" to setOf(""))).contains("sort="))
     }
+    @Test fun separatesSortFromDirectoryAndOrdersForms() {
+        val url = "https://projectjav.com/"
+        val html = """<form action="/"><input name="searchTerm"/></form><form action="/"><select name="sort"><option value="recent">Recent</option></select><select name="updated"><option value="all">All</option></select><input name="maker"/></form><a href="/tag/example">Category</a><a href="/?sort=recent">Sort</a><a href="/mostviewed">Ranking</a>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(FilterKind.SORT, p.sortControl()!!.second.kind())
+        assertEquals(3, p.orderedForms().first().fields.size)
+        assertEquals(listOf("Category"), p.navigation.filter { it.isDirectory() }.map { it.label })
+        assertEquals(FilterKind.MAKER, p.orderedForms().first().fields.first { it.key == "maker" }.kind())
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))
