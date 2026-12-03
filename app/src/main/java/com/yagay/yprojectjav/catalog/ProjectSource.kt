@@ -44,7 +44,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         form.fields.forEach { field ->
             val values = selected[field.key] ?: field.selected
             val safe = if (field.text) values.take(1) else values.filter { value -> field.options.any { it.value == value } }
-            (if (field.multiple) safe else safe.take(1)).filter { it.isNotEmpty() }
+            (if (field.multiple) safe else safe.take(1)).filter { it.isNotEmpty() || (!field.text && field.options.any { option -> option.value.isEmpty() }) }
                 .forEach { builder.addQueryParameter(field.key, it) }
         }
         return builder.build().toString()
@@ -108,7 +108,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         private fun image(element: Element): String {
             return element.select("img[data-src], img[data-original], img[data-lazy-src], img[src], img[srcset], source[srcset]").asSequence().flatMap { img ->
                 sequenceOf("data-src", "data-original", "data-lazy-src", "src").map { img.absUrl(it) } +
-                    img.attr("srcset").split(',').asSequence().mapNotNull { candidate -> img.baseUri().toHttpUrlOrNull()?.resolve(candidate.trim().substringBefore(' '))?.toString() }
+                    img.attr("srcset").split(',').asSequence().filter { it.isNotBlank() }.mapNotNull { candidate -> img.baseUri().toHttpUrlOrNull()?.resolve(candidate.trim().substringBefore(' '))?.toString() }
             }.firstOrNull { value -> value.isNotBlank() && value.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true && !value.contains("placeholder", true) }.orEmpty()
         }
 
@@ -217,7 +217,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }
             val fields = mutableListOf<Filter>()
             root.select("select[name]:not([disabled])").forEach { select ->
-                val options = select.select("option:not([disabled])").filter { it.closest("optgroup[disabled]") == null }.map { Option(clean(it.text()), if (it.hasAttr("value")) it.attr("value") else it.text()) }
+                val options = select.select("option:not([disabled])").filter { it.closest("optgroup[disabled]") == null }.map { Option(clean(it.text()), if (it.hasAttr("value")) it.attr("value") else it.text(), it.closest("optgroup")?.attr("label").orEmpty()) }
                 val chosen = select.select("option[selected]").map { if (it.hasAttr("value")) it.attr("value") else it.text() }.toSet()
                 val multiple = select.hasAttr("multiple")
                 val defaults = chosen.ifEmpty { if (multiple) emptySet() else options.firstOrNull()?.let { setOf(it.value) }.orEmpty() }
@@ -238,10 +238,11 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     val current = url.toHttpUrl().queryParameterValues(key).filterNotNull().filter { v -> options.any { it.value == v } }.toSet()
                     fields += Filter(key, key, options, elements.first().attr("type").equals("checkbox", true), current.ifEmpty { checked }, defaults = emptySet())
                 }
-            val hidden = root.select("input[type=hidden][name]:not([disabled])").associate { it.attr("name") to it.attr("value") }
+            val hidden = root.select("input[type=hidden][name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.associate { it.attr("name") to it.attr("value") }
                 .filterKeys { !it.contains("token", true) && !it.contains("csrf", true) }
             root.select("textarea[name]:not([disabled])").forEach { field -> fields += Filter(field.attr("name"), label(field), emptyList(), false, setOf(url.toHttpUrl().queryParameter(field.attr("name")) ?: field.text()), true, emptySet()) }
-            val unique = fields.distinctBy { it.key }
+            val disabledNames = root.select("fieldset[disabled] [name]").map { it.attr("name") }.toSet()
+            val unique = fields.filterNot { it.key in disabledNames }.distinctBy { it.key }
             return if (unique.isEmpty()) null else FilterForm(action, unique, hidden, root.attr("aria-label").ifBlank { root.id() }.ifBlank { unique.joinToString(" / ") { it.label }.take(100) }, contextUrl = url)
         }
     }

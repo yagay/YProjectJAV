@@ -198,7 +198,9 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, selectForm: (Int) -> Unit, unmapped: List<String>, onDismiss: () -> Unit, onApply: (Map<String, Set<String>>) -> Unit) {
-    val values = remember(form) { mutableStateMapOf<String, Set<String>>().apply { form.fields.forEach { put(it.key, it.selected) } } }
+    val drafts = remember(forms) { mutableStateMapOf<Int, Map<String, Set<String>>>().apply { forms.forEachIndexed { i, entry -> put(i, entry.fields.associate { it.key to it.selected }) } } }
+    val values = drafts[index].orEmpty()
+    fun update(key: String, selected: Set<String>) { drafts[index] = drafts[index].orEmpty() + (key to selected) }
     var expanded by remember(form) { mutableStateOf("") }
     var optionQuery by remember(expanded) { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -213,27 +215,40 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
                 items(form.fields, key = { it.key }) { field ->
                     val selected = values[field.key].orEmpty()
                     if (field.text) {
-                        OutlinedTextField(selected.firstOrNull().orEmpty(), { values[field.key] = setOf(it) }, label = { Text(field.label) }, placeholder = { Text(field.placeholder) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                        if (field.options.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(field.options.filter { it.label.contains(selected.firstOrNull().orEmpty(), true) || it.value == selected.firstOrNull() }.take(50)) { option -> AssistChip(onClick = { values[field.key] = setOf(option.value) }, label = { Text(option.label) }) } }
+                        OutlinedTextField(selected.firstOrNull().orEmpty(), { update(field.key, setOf(it)) }, label = { Text(field.label) }, placeholder = { Text(field.placeholder) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                        if (field.options.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(field.options.filter { it.label.contains(selected.firstOrNull().orEmpty(), true) || it.value == selected.firstOrNull() }.take(50)) { option -> AssistChip(onClick = { update(field.key, setOf(option.value)) }, label = { Text(option.label) }) } }
                     }
                     else {
                         ListItem(headlineContent = { Text(field.label) }, supportingContent = { Text(field.options.filter { it.value in selected }.joinToString(", ") { it.label }.ifBlank { "默认" }) }, modifier = Modifier.clickable { expanded = if (expanded == field.key) "" else field.key })
                         if (expanded == field.key) {
                             if (field.options.size > 10) OutlinedTextField(optionQuery, { optionQuery = it }, label = { Text("搜索选项") }, modifier = Modifier.fillMaxWidth())
-                            field.options.filter { it.label.contains(optionQuery, true) }.forEach { option ->
-                                Row(Modifier.fillMaxWidth().clickable { values[field.key] = if (field.multiple) { if (option.value in selected) selected - option.value else selected + option.value } else setOf(option.value) }.padding(vertical = 8.dp)) {
-                                    if (field.multiple) Checkbox(checked = option.value in selected, onCheckedChange = null) else RadioButton(selected = option.value in selected, onClick = null)
-                                    Text(option.label, Modifier.padding(start = 8.dp))
-                                }
-                            }
+                            Text("匹配选项 ${field.options.count { it.label.contains(optionQuery, true) || it.group.contains(optionQuery, true) }} 项", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     HorizontalDivider()
                 }
+                val active = form.fields.firstOrNull { it.key == expanded && !it.text }
+                if (active != null) {
+                    val selected = values[active.key].orEmpty()
+                    val matches = active.options.filter { it.label.contains(optionQuery, true) || it.group.contains(optionQuery, true) }
+                    item { Text(active.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)) }
+                    matches.groupBy { it.group }.forEach { (group, options) ->
+                        if (group.isNotBlank()) item { Text(group, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 6.dp)) }
+                        items(options) { option ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                update(active.key, if (active.multiple) { if (option.value in selected) selected - option.value else selected + option.value } else setOf(option.value))
+                            }.padding(vertical = 8.dp)) {
+                                if (active.multiple) Checkbox(checked = option.value in selected, onCheckedChange = null) else RadioButton(selected = option.value in selected, onClick = null)
+                                Text(option.label, Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    if (matches.isEmpty()) item { Text("没有匹配选项") }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { values.clear(); form.fields.forEach { values[it.key] = it.defaults } }) { Text("清除") }
-                Button(onClick = { onApply(values.toMap()) }, modifier = Modifier.weight(1f)) { Text("应用筛选") }
+                OutlinedButton(onClick = { drafts[index] = form.fields.associate { it.key to it.defaults } }) { Text("清除") }
+                Button(onClick = { onApply(values) }, modifier = Modifier.weight(1f)) { Text("应用筛选") }
             }
         }
     }

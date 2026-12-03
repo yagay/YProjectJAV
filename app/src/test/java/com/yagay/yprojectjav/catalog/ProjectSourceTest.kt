@@ -57,6 +57,16 @@ class ProjectSourceTest {
         assertTrue(p.entries.single().facts.contains("2026-01-01"))
         assertEquals("https://projectjav.com/sample.jpg", p.entries.single().image)
     }
+    @Test fun preservesOptionGroupsAndExplicitEmptyValues() {
+        val url = "https://projectjav.com/"
+        val html = """<form action="/"><select name="sort"><option value="">Default</option><optgroup label="Group"><option value="recent">Recent</option></optgroup><optgroup label="Disabled" disabled><option value="bad">Bad</option></optgroup></select><fieldset disabled><input name="ignored"/></fieldset></form>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        val f = p.forms.single()
+        assertEquals(1, f.fields.size)
+        assertEquals("Group", f.fields.single().options.last().group)
+        assertEquals(2, f.fields.single().options.size)
+        assertTrue(ProjectSource().apply(f, mapOf("sort" to setOf(""))).contains("sort="))
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

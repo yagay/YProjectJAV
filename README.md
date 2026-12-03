@@ -27,3 +27,6 @@ Mixed card/list layouts are parsed together; unrecognized named or empty control
 
 ## Reliability update
 Fixed invalid title-validation regex found in CI. Added a bounded HTTP cache (honors upstream cache policy, refresh forces network), persistent discovered directory, configurable auto-pagination, native HTML datalist suggestions, additional structured metadata and lazy image attributes, and regression fixtures. These are generic HTML improvements, not verification of undocumented dynamic website requests.
+
+## Native filter and navigation improvements
+Filter options preserve HTML optgroups and render lazily, separate form drafts survive switching, disabled fieldsets are excluded, explicit empty choices are submitted, and back navigation retains its original root and visited pages. Appended directory groups stay consistent, and refreshed detail metadata updates saved favorites. No live dynamic endpoints are verified in this change.

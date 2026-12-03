@@ -14,7 +14,8 @@ data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = fal
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
-    private val back = ArrayDeque<CatalogPage>()
+    private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>)
+    private val back = ArrayDeque<NavigationSnapshot>()
     private var request: Job? = null
     private var failedAppend = false
     private var pendingRemember = false
@@ -42,11 +43,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         if (back.isEmpty()) return
         request?.cancel()
-        val page = back.removeLast()
+        val snapshot = back.removeLast()
+        val page = snapshot.page
         failedAppend = false
         visitedPages.clear()
-        visitedPages.add(page.url)
-        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = page.url, canBack = back.isNotEmpty())
+        visitedPages.addAll(snapshot.visited)
+        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = snapshot.root, canBack = back.isNotEmpty())
     }
     fun open(url: String, append: Boolean = false, remember: Boolean = true, refresh: Boolean = false) {
         if (!ProjectSource.isAllowed(url)) return
@@ -60,15 +62,21 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         request = viewModelScope.launch {
             try {
                 var result = source.loadPage(url, refresh)
+                val priorVisited = visitedPages.toSet()
                 if (!append) visitedPages.clear()
                 visitedPages.add(url)
                 visitedPages.add(result.url)
-                if (append && old != null) result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = (old.navigation + result.navigation).distinctBy { it.url }, next = result.next?.takeUnless { it in visitedPages })
-                else if (remember && old != null && old.url != result.url) { back.addLast(old); if (back.size > 30) back.removeFirst() }
+                if (append && old != null) {
+                    val links = (old.navigation + result.navigation).distinctBy { it.url }
+                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), next = result.next?.takeUnless { it in visitedPages })
+                }
+                else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
-                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = (_state.value.directory + result.navigation).distinctBy { it.url }.take(3000))
+                val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
+                if (favorites != _state.value.favorites) store.save("favorites", favorites)
+                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = (_state.value.directory + result.navigation).distinctBy { it.url }.take(3000))
                 store.saveDirectory(_state.value.directory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")
