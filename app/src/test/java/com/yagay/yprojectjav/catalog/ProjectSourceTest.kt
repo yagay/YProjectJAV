@@ -49,6 +49,14 @@ class ProjectSourceTest {
         assertFalse(p.forms.flatMap { it.fields }.any { it.key == "lookup" })
     }
 
+    @Test fun readsNativeDatalistAndMicrodata() {
+        val url = "https://projectjav.com/"
+        val html = """<form action="/"><input name="lookup" list="choices"/><datalist id="choices"><option value="x" label="Example"/></datalist></form><div class="video-item"><a href="/movie/sample-1">Sample entry</a><meta itemprop="datePublished" content="2026-01-01"/><img data-lazy-src="/sample.jpg"/></div>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals("x", p.forms.single().fields.single().options.single().value)
+        assertTrue(p.entries.single().facts.contains("2026-01-01"))
+        assertEquals("https://projectjav.com/sample.jpg", p.entries.single().image)
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

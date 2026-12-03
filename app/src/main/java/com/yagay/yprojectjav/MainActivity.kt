@@ -139,6 +139,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     LazyColumn(contentPadding = PaddingValues(16.dp)) {
                         item { Text("布局", style = MaterialTheme.typography.titleLarge) }
                         item { Row { (1..3).forEach { n -> FilterChip(selected = n == state.columns, onClick = { vm.columns(n) }, label = { Text("${n}列") }, modifier = Modifier.padding(end = 8.dp)) } } }
+                        item { ListItem(headlineContent = { Text("自动加载下一页") }, trailingContent = { Switch(checked = state.autoPage, onCheckedChange = vm::autoPage) }) }
+                        item { Text("缓存与目录", style = MaterialTheme.typography.titleLarge); TextButton(onClick = vm::clearCache) { Text("清除网络缓存") }; TextButton(onClick = vm::clearDirectory) { Text("清除已发现分类") } }
                         item { Text("诊断日志", style = MaterialTheme.typography.titleLarge); TextButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("YProjectJAV diagnostics", state.diagnostics.joinToString("\n")))
@@ -170,8 +172,8 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     val grid = rememberLazyGridState()
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
     val nearEnd by remember(entries.size, grid) { derivedStateOf { entries.isNotEmpty() && (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= entries.size - 3 } }
-    LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error) {
-        if (nearEnd && hasNext && !state.loading && state.error == null) next()
+    LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage) {
+        if (state.autoPage && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }) }
@@ -210,7 +212,10 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
             LazyColumn(Modifier.weight(1f)) {
                 items(form.fields, key = { it.key }) { field ->
                     val selected = values[field.key].orEmpty()
-                    if (field.text) OutlinedTextField(selected.firstOrNull().orEmpty(), { values[field.key] = setOf(it) }, label = { Text(field.label) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    if (field.text) {
+                        OutlinedTextField(selected.firstOrNull().orEmpty(), { values[field.key] = setOf(it) }, label = { Text(field.label) }, placeholder = { Text(field.placeholder) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                        if (field.options.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(field.options.filter { it.label.contains(selected.firstOrNull().orEmpty(), true) || it.value == selected.firstOrNull() }.take(50)) { option -> AssistChip(onClick = { values[field.key] = setOf(option.value) }, label = { Text(option.label) }) } }
+                    }
                     else {
                         ListItem(headlineContent = { Text(field.label) }, supportingContent = { Text(field.options.filter { it.value in selected }.joinToString(", ") { it.label }.ifBlank { "默认" }) }, modifier = Modifier.clickable { expanded = if (expanded == field.key) "" else field.key })
                         if (expanded == field.key) {

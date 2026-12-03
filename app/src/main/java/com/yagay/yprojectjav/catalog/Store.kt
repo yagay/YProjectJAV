@@ -27,6 +27,16 @@ class Store(context: Context) {
     fun searchHistory(): List<String> = runCatching { val a = JSONArray(prefs.getString("searchHistory", "[]") ?: "[]"); List(a.length()) { a.getString(it) } }.getOrDefault(emptyList())
     fun saveSearchHistory(items: List<String>) { prefs.edit().putString("searchHistory", JSONArray(items.distinct().take(30)).toString()).apply() }
 
+    fun directory(): List<NavLink> = runCatching {
+        val a = JSONArray(prefs.getString("directory", "[]") ?: "[]")
+        List(a.length()) { i -> a.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.filter { ProjectSource.isAllowed(it.url) }
+    }.getOrDefault(emptyList())
+    fun saveDirectory(items: List<NavLink>) {
+        prefs.edit().putString("directory", JSONArray(items.distinctBy { it.url }.take(3000).map { JSONObject().put("label", it.label).put("url", it.url) }).toString()).apply()
+    }
+    fun autoPage(): Boolean = prefs.getBoolean("autoPage", true)
+    fun autoPage(value: Boolean) { prefs.edit().putBoolean("autoPage", value).apply() }
+
     fun columns(): Int = prefs.getInt("columns", 2).coerceIn(1, 3)
     fun columns(value: Int) { prefs.edit().putInt("columns", value.coerceIn(1, 3)).apply() }
 }

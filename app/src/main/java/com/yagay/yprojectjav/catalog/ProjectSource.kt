@@ -10,11 +10,17 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.util.concurrent.TimeUnit
+import java.io.File
+import okhttp3.Cache
+import okhttp3.CacheControl
+import okhttp3.HttpUrl
 
-class ProjectSource : CatalogSource {
+class ProjectSource(cacheDir: File? = null) : CatalogSource {
+    private val httpCache = cacheDir?.let { Cache(it, 24L * 1024 * 1024) }
+    fun clearCache() { httpCache?.evictAll() }
     override val home = "https://projectjav.com/"
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS).followRedirects(false).build()
+        .readTimeout(25, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).followRedirects(false).apply { httpCache?.let { cache(it) } }.build()
 
     override fun search(query: String): String = home.toHttpUrl().newBuilder()
         .addQueryParameter("searchTerm", query.trim()).build().toString()
@@ -44,11 +50,13 @@ class ProjectSource : CatalogSource {
         return builder.build().toString()
     }
 
-    override suspend fun load(url: String): CatalogPage = withContext(Dispatchers.IO) {
+    override suspend fun load(url: String): CatalogPage = loadPage(url, false)
+
+    suspend fun loadPage(url: String, refresh: Boolean): CatalogPage = withContext(Dispatchers.IO) {
         require(isAllowed(url)) { "Unsupported address" }
         var current = url
         repeat(5) {
-            val request = Request.Builder().url(current).header("Accept", "text/html,application/xhtml+xml").build()
+            val request = Request.Builder().url(current).header("Accept", "text/html,application/xhtml+xml").apply { if (refresh) cacheControl(CacheControl.FORCE_NETWORK) }.build()
             client.newCall(request).execute().use { response ->
                 if (response.code in 300..399) {
                     val redirect = current.toHttpUrl().resolve(response.header("Location") ?: error("Missing redirect"))
@@ -98,9 +106,10 @@ class ProjectSource : CatalogSource {
         private fun isDetail(url: String): Boolean = url.toHttpUrlOrNull()?.encodedPath?.startsWith("/movie/") == true
         private fun clean(value: String): String = value.trim().replace(Regex("\\s+"), " ")
         private fun image(element: Element): String {
-            val img = element.selectFirst("img[data-src], img[data-original], img[src]") ?: return ""
-            return listOf("data-src", "data-original", "src").asSequence().map { img.absUrl(it) }
-                .firstOrNull { it.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true }.orEmpty()
+            return element.select("img[data-src], img[data-original], img[data-lazy-src], img[src], img[srcset], source[srcset]").asSequence().flatMap { img ->
+                sequenceOf("data-src", "data-original", "data-lazy-src", "src").map { img.absUrl(it) } +
+                    img.attr("srcset").split(',').asSequence().mapNotNull { candidate -> img.baseUri().toHttpUrlOrNull()?.resolve(candidate.trim().substringBefore(' '))?.toString() }
+            }.firstOrNull { value -> value.isNotBlank() && value.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true && !value.contains("placeholder", true) }.orEmpty()
         }
 
         private fun related(root: Element, self: String): List<NavLink> =
@@ -122,8 +131,8 @@ class ProjectSource : CatalogSource {
                 val value = row.selectFirst("td")?.text().orEmpty()
                 if (key.isNotBlank() && value.isNotBlank() && row.select("a[href^=magnet:]").isEmpty()) result += clean(key) + ": " + clean(value)
             }
-            root.select("time, .date, .release-date, .rating, .score, .movie-info, .metadata, .movie-meta")
-                .map { clean(it.text()) }.filter { it.length in 1..220 }.forEach { result += it }
+            root.select("time, .date, .release-date, .rating, .score, .movie-info, .metadata, .movie-meta, [itemprop=datePublished], [itemprop=duration], [itemprop=genre], [itemprop=productionCompany], [itemprop=ratingValue]")
+                .map { clean(it.text().ifBlank { it.attr("content").ifBlank { it.attr("datetime") } }) }.filter { it.length in 1..220 }.forEach { result += it }
             return result.filter { it.length in 1..350 }.distinct().take(30)
         }
 
@@ -148,7 +157,7 @@ class ProjectSource : CatalogSource {
                 val address = link.safeHref()?.takeIf(::isDetail) ?: return@mapNotNull null
                 if (address in known || address == url) return@mapNotNull null
                 val title = clean(link.text()).ifBlank { clean(link.attr("title")) }
-                if (title.length < 3 || title.contains("more torrents", true) || title.matches(Regex("[0-9/\\\\- ]+"))) return@mapNotNull null
+                if (title.length < 3 || title.contains("more torrents", true) || title.all { it.isDigit() || it in "/- " }) return@mapNotNull null
                 Entry(address, title, image(link))
             }.distinctBy { it.url }
             val allEntries = (entries + linkedEntries).distinctBy { it.url }
@@ -176,7 +185,7 @@ class ProjectSource : CatalogSource {
                 val cover = doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true }.orEmpty()
                 Entry(url, title, cover.ifBlank { image(content) }, "", facts(content), related(content, url))
             } else null
-            val description = if (detail != null) doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
+            val description = if (detail != null) doc.selectFirst(".movie-description, [itemprop=description], .synopsis")?.text()?.takeIf { it.isNotBlank() } ?: doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
             val navigation = anchors.filterNot { pages.any { p -> p.url == it.url } }
                 .filter { groupOf(it.url) != null }.take(1000)
             val groups = navigation.groupBy { groupOf(it.url) ?: "其他" }.map { (label, links) -> NavGroup(label, links.distinctBy { it.url }) }
@@ -190,7 +199,7 @@ class ProjectSource : CatalogSource {
                 }.distinctBy { it.action to it.fields.map { f -> f.key } }.sortedByDescending { it.fields.size }
             val form = forms.firstOrNull()
             val mappedKeys = forms.flatMap { it.fields }.map { it.key }.toSet()
-            val unmapped = doc.select("select, input, textarea, [role=combobox]").filter { element ->
+            val unmapped = doc.select("select, input, textarea, [role=combobox], [role=listbox], [role=slider]").filter { element ->
                 (element.attr("name").isBlank() || element.attr("name") !in mappedKeys || (element.tagName() == "select" && element.select("option").isEmpty())) && element.attr("type").lowercase() !in setOf("hidden","button","submit","password")
             }.map { element ->
                 clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { element.attr("name").ifBlank { element.id() } } })
@@ -215,8 +224,12 @@ class ProjectSource : CatalogSource {
                 val current = url.toHttpUrl().queryParameterValues(select.attr("name")).filterNotNull().filter { v -> options.any { it.value == v } }.toSet()
                 if (options.isNotEmpty()) fields += Filter(select.attr("name"), label(select), options, multiple, current.ifEmpty { defaults }, defaults = if (multiple) emptySet() else options.firstOrNull()?.let { setOf(it.value) }.orEmpty())
             }
-            root.select("input[name]:not([disabled])").filter { it.attr("type").lowercase() in setOf("", "text", "search", "number", "date") }
-                .forEach { fields += Filter(it.attr("name"), label(it), emptyList(), false, setOf(url.toHttpUrl().queryParameter(it.attr("name")) ?: it.attr("value")), true, emptySet()) }
+            root.select("input[name]:not([disabled])").filter { it.attr("type").lowercase() in setOf("", "text", "search", "number", "date", "month", "range") }
+                .forEach { input ->
+                    val kind = input.attr("type").ifBlank { "text" }
+                    val options = root.select("datalist").firstOrNull { it.id().isNotBlank() && it.id() == input.attr("list") }?.select("option")?.map { Option(it.attr("label").ifBlank { it.text().ifBlank { it.attr("value") } }, it.attr("value")) }.orEmpty()
+                    fields += Filter(input.attr("name"), label(input), options, false, setOf(url.toHttpUrl().queryParameter(input.attr("name")) ?: input.attr("value")), true, emptySet(), kind, input.attr("placeholder"))
+                }
             root.select("input[name]:not([disabled])").filter { it.attr("type").lowercase() in setOf("checkbox", "radio") }
                 .groupBy { it.attr("name") }.forEach { (key, elements) ->
                     fun value(e: Element) = if (e.hasAttr("value")) e.attr("value") else "on"

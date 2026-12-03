@@ -24,3 +24,6 @@ Verified page families include /mostviewed, /actress/ and /tag/, and numeric pag
 
 ## Native browsing and state improvements
 Mixed card/list layouts are parsed together; unrecognized named or empty controls are diagnosed instead of being presented as functional filters. Search on the root catalogue preserves its active query filters and resets pagination; separate GET filter forms retain the search term when their action matches the current path. Native directory pages without movie cards display discovered links. Search history, current list refresh, page-cycle protection and a visible coverage dialog are included. Live AJAX endpoints are still not verified; all tests are synthetic fixtures.
+
+## Reliability update
+Fixed invalid title-validation regex found in CI. Added a bounded HTTP cache (honors upstream cache policy, refresh forces network), persistent discovered directory, configurable auto-pagination, native HTML datalist suggestions, additional structured metadata and lazy image attributes, and regression fixtures. These are generic HTML improvements, not verification of undocumented dynamic website requests.
