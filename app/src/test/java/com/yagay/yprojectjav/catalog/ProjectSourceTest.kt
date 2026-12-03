@@ -76,6 +76,13 @@ class ProjectSourceTest {
         assertEquals(listOf("Category"), p.navigation.filter { it.isDirectory() }.map { it.label })
         assertEquals(FilterKind.MAKER, p.orderedForms().first().fields.first { it.key == "maker" }.kind())
     }
+    @Test fun keepsExplicitPopularSectionAndNumericPageOrder() {
+        val url = "https://projectjav.com/"
+        val html = """<button aria-controls="popular">Popular tags</button><div id="popular"><a href="/tag/a">A</a><a href="/tag/b">B</a></div><a href="/tag/other">Other</a><div class="pagination"><a href="/?page=12">12</a><a href="/?page=2">2</a></div>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(listOf("A", "B"), page.popularTags.map { it.label })
+        assertEquals(listOf("2", "12"), page.numberedPages().map { it.label })
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

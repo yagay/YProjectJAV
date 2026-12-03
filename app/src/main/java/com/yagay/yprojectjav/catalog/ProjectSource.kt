@@ -190,6 +190,14 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 .filter { groupOf(it.url) != null }.take(1000)
             val groups = navigation.groupBy { groupOf(it.url) ?: "其他" }.map { (label, links) -> NavGroup(label, links.distinctBy { it.url }) }
             val heading = doc.selectFirst("h1")?.text()?.let(::clean).orEmpty()
+            val popular = doc.select("button, [role=button], h2, h3, summary").firstOrNull { clean(it.text()).equals("Popular tags", true) }
+            val popularContainer = popular?.let { trigger ->
+                val target = trigger.attr("aria-controls").ifBlank { trigger.attr("data-bs-target").removePrefix("#") }.ifBlank { trigger.attr("data-target").removePrefix("#") }
+                if (target.isNotBlank()) doc.getElementById(target) else null
+            }
+            val popularTags = (listOfNotNull(popularContainer, popular?.nextElementSibling(), popular?.parent()?.nextElementSibling())).firstNotNullOfOrNull { section ->
+                section.select("a[href]").mapNotNull { a -> a.safeHref()?.takeIf { groupOf(it) == "标签与分类" }?.let { NavLink(clean(a.text()), it) } }.filter { it.label.isNotBlank() }.distinctBy { it.url }.takeIf { it.isNotEmpty() }
+            }.orEmpty()
             val lastPage = (pages.mapNotNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() } + currentPage).maxOrNull()
             val forms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
                 .mapNotNull { element ->
@@ -204,7 +212,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }.map { element ->
                 clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { element.attr("name").ifBlank { element.id() } } })
             }.filter { it.isNotBlank() }.distinct().take(50)
-            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage)
+            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags)
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {

@@ -67,19 +67,18 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var sortOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var personalPage by rememberSaveable { mutableStateOf(0) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var popularExpanded by rememberSaveable { mutableStateOf(true) }
     val ranking = page?.isRanking() == true
     val detailOpen = page?.detail != null
     val forms = page?.orderedForms().orEmpty()
     fun goBack() {
         when {
-            searchOpen -> searchOpen = false
             tab == 3 && personalPage != 0 -> personalPage = 0
             tab != 0 -> tab = 0
             state.canBack -> vm.back()
         }
     }
-    BackHandler(searchOpen || tab != 0 || state.canBack) { goBack() }
+    BackHandler(tab != 0 || state.canBack) { goBack() }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -88,14 +87,11 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     if (tab == 0 && state.canBack || tab == 3 && personalPage != 0) IconButton(onClick = { goBack() }) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
                 },
                 actions = {
-                    if (tab == 0 && !detailOpen && !ranking) IconButton(onClick = { searchOpen = !searchOpen }) { Icon(Icons.Default.Search, contentDescription = "搜索") }
                     if (tab == 0) Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "更多") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("首页") }, onClick = { menuOpen = false; vm.home() })
                             DropdownMenuItem(text = { Text("刷新") }, onClick = { menuOpen = false; vm.retry() })
-                            if (!ranking && !detailOpen) DropdownMenuItem(text = { Text("排行榜") }, onClick = { menuOpen = false; vm.ranking() })
-                            if (page?.pages?.isNotEmpty() == true) DropdownMenuItem(text = { Text("跳转页码") }, onClick = { menuOpen = false; jumpText = page.currentPage.toString(); jumpOpen = true })
                             DropdownMenuItem(text = { Text("接入诊断") }, onClick = { menuOpen = false; coverageOpen = true })
                         }
                     }
@@ -116,23 +112,27 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
             when (tab) {
                 0 -> {
                     if (!detailOpen && !ranking) {
-                        if (searchOpen) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("标题、演员或编号") })
-                                Button(onClick = { vm.search(query); searchOpen = false }) { Text("搜索") }
-                            }
-                            TextButton(onClick = { historyOpen = true }) { Text("搜索历史") }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(page?.heading.orEmpty().ifBlank { "作品目录" }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { vm.ranking() }) { Text("排行榜 ›") }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("标题、演员或编号") }, trailingIcon = { IconButton(onClick = { vm.search(query) }) { Icon(Icons.Default.Search, contentDescription = "搜索") } })
+                            TextButton(onClick = { historyOpen = true }) { Text("历史") }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val sort = page?.sortControl()
-                            OutlinedButton(onClick = { sortOpen = true }, enabled = sort != null) { Text("排序") }
+                            val sortLabel = sort?.second?.let { field -> field.options.firstOrNull { it.value in field.selected }?.label }.orEmpty()
                             OutlinedButton(onClick = { formIndex = 0; filterOpen = true }, enabled = forms.isNotEmpty()) { Text("筛选") }
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { vm.ranking() }) { Text("排行榜") }
+                            OutlinedButton(onClick = { sortOpen = true }, enabled = sort != null, modifier = Modifier.weight(1f)) { Text(if (sortLabel.isBlank()) "排序" else "排序 · " + sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
-                        val shortcuts = page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "标签与分类" }.distinctBy { it.url }.take(10)
+                        val confirmedTags = page?.popularTags.orEmpty()
+                        val shortcuts = confirmedTags.ifEmpty { page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "标签与分类" }.distinctBy { it.url }.take(10) }
                         if (shortcuts.isNotEmpty()) {
-                            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { popularExpanded = !popularExpanded }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text((if (confirmedTags.isEmpty()) "分类快捷入口" else "热门标签") + if (popularExpanded) "  ▴" else "  ▾")
+                            }
+                            if (popularExpanded) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(shortcuts) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
                             }
                         }
@@ -167,6 +167,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             if (page.pages.isNotEmpty()) TextButton(onClick = { jumpText = page.currentPage.toString(); jumpOpen = true }) { Text("跳页") }
                         }
                     }
+                    if (page != null && !detailOpen && page.pages.isNotEmpty()) PageStrip(page, { vm.open(it) })
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
@@ -202,7 +203,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             if (page.next != null) item { OutlinedButton(onClick = vm::next, enabled = !state.loading) { Text("加载下一页") } }
                         }
                     } else key(state.browseRoot) {
-                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next)
+                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) })
                     }
                 }
                 1 -> {
@@ -279,7 +280,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
 }
 
 @Composable
-private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}) {
+private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}) {
     val grid = rememberLazyGridState()
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
     val nearEnd by remember(entries.size, grid) { derivedStateOf { entries.isNotEmpty() && (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= entries.size - 3 } }
@@ -287,21 +288,44 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
         if (state.autoPage && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }) }
+        items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
         if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) { OutlinedButton(onClick = next, enabled = !state.loading) { Text("加载下一页") } }
+        if (footerPage != null && footerPage.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageStrip(footerPage, openPage) }
     }
 }
 
 @Composable
-private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit) {
-    ElevatedCard(onClick = open) {
+private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
+    val numbers = page.numberedPages()
+    val all = (numbers.map { it.label.trim().toInt() } + page.currentPage).distinct().sorted()
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        all.forEachIndexed { index, n ->
+            if (index > 0 && n > all[index - 1] + 1) item { Text("…") }
+            item {
+                val link = numbers.firstOrNull { it.label.trim().toIntOrNull() == n }
+                FilterChip(selected = n == page.currentPage, onClick = { if (n != page.currentPage && link != null) open(link.url) }, label = { Text(n.toString()) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit, full: Boolean = true) {
+    OutlinedCard(onClick = open) {
+        if (full) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = toggle) { Icon(Icons.Default.Favorite, contentDescription = if (favorite) "取消收藏" else "收藏", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
+            }
+        }
         if (entry.image.isNotBlank()) AsyncImage(model = entry.image, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(1.45f), contentScale = ContentScale.Fit)
-        Column(Modifier.padding(10.dp)) {
-            Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            if (entry.summary.isNotBlank()) Text(entry.summary, maxLines = 2, style = MaterialTheme.typography.bodySmall)
-            entry.facts.filterNot { it == entry.summary }.take(2).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
-            TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!full) Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (entry.summary.isNotBlank()) Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            val facts = entry.facts.filterNot { it == entry.summary }.distinct()
+            (if (full) facts else facts.take(2)).forEach { Text(it, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+            if (!full) TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
         }
     }
 }

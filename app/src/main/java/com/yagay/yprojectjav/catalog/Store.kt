@@ -37,6 +37,6 @@ class Store(context: Context) {
     fun autoPage(): Boolean = prefs.getBoolean("autoPage", true)
     fun autoPage(value: Boolean) { prefs.edit().putBoolean("autoPage", value).apply() }
 
-    fun columns(): Int = prefs.getInt("columns", 2).coerceIn(1, 3)
+    fun columns(): Int = prefs.getInt("columns", 1).coerceIn(1, 3)
     fun columns(value: Int) { prefs.edit().putInt("columns", value.coerceIn(1, 3)).apply() }
 }
