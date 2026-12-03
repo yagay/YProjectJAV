@@ -68,7 +68,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 visitedPages.add(result.url)
                 if (append && old != null) {
                     val links = (old.navigation + result.navigation).distinctBy { it.url }
-                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), next = result.next?.takeUnless { it in visitedPages })
+                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, next = result.next?.takeUnless { it in visitedPages })
                 }
                 else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail

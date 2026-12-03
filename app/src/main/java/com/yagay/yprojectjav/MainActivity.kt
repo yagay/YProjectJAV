@@ -29,6 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +55,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -71,6 +76,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     val ranking = page?.isRanking() == true
     val detailOpen = page?.detail != null
     val forms = page?.orderedForms().orEmpty()
+    val scrollStates = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
     fun goBack() {
         when {
             tab == 3 && personalPage != 0 -> personalPage = 0
@@ -111,13 +118,15 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 0 -> {
+                    val header: @Composable () -> Unit = {
+                        Column(Modifier.fillMaxWidth()) {
                     if (!detailOpen && !ranking) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(page?.heading.orEmpty().ifBlank { "作品目录" }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             TextButton(onClick = { vm.ranking() }) { Text("排行榜 ›") }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("标题、演员或编号") }, trailingIcon = { IconButton(onClick = { vm.search(query) }) { Icon(Icons.Default.Search, contentDescription = "搜索") } })
+                            OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); vm.search(query) }), placeholder = { Text("标题、演员或编号") }, trailingIcon = { IconButton(onClick = { focus.clearFocus(); vm.search(query) }) { Icon(Icons.Default.Search, contentDescription = "搜索") } })
                             TextButton(onClick = { historyOpen = true }) { Text("历史") }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,8 +141,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             TextButton(onClick = { popularExpanded = !popularExpanded }, modifier = Modifier.padding(horizontal = 8.dp)) {
                                 Text((if (confirmedTags.isEmpty()) "分类快捷入口" else "热门标签") + if (popularExpanded) "  ▴" else "  ▾")
                             }
-                            if (popularExpanded) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(shortcuts) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
+                            if (popularExpanded) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                shortcuts.forEach { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
                             }
                         }
                         if (page != null) {
@@ -168,6 +177,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         }
                     }
                     if (page != null && !detailOpen && page.pages.isNotEmpty()) PageStrip(page, { vm.open(it) })
+                        }
+                    }
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
@@ -195,15 +206,17 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             }
                         }
                     } else if (page != null && page.entries.isEmpty() && page.navigation.any { it.isDirectory() }) {
-                        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                        scrollStates.SaveableStateProvider("directory:" + state.browseRoot) { LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                            item { header() }
                             page.groups.filter { group -> group.links.any { it.isDirectory() } }.forEach { group ->
                                 item { Text(group.label, style = MaterialTheme.typography.titleMedium) }
                                 items(group.links.filter { it.isDirectory() }) { link -> ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { vm.open(link.url) }) }
                             }
                             if (page.next != null) item { OutlinedButton(onClick = vm::next, enabled = !state.loading) { Text("加载下一页") } }
-                        }
-                    } else key(state.browseRoot) {
-                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) })
+                            if (page.pages.isNotEmpty()) item { PageStrip(page, { vm.open(it) }) }
+                        } }
+                    } else scrollStates.SaveableStateProvider("catalog:" + state.browseRoot) {
+                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header)
                     }
                 }
                 1 -> {
@@ -280,14 +293,16 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
 }
 
 @Composable
-private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}) {
+private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null) {
     val grid = rememberLazyGridState()
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
-    val nearEnd by remember(entries.size, grid) { derivedStateOf { entries.isNotEmpty() && (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= entries.size - 3 } }
+    val headerCount = if (header == null) 0 else 1
+    val nearEnd by remember(entries.size, grid, headerCount) { derivedStateOf { entries.isNotEmpty() && grid.layoutInfo.visibleItemsInfo.any { it.index >= headerCount && it.index >= (entries.size + headerCount - 3).coerceAtLeast(headerCount) } } }
     LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage) {
         if (state.autoPage && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
         if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) { OutlinedButton(onClick = next, enabled = !state.loading) { Text("加载下一页") } }
@@ -298,8 +313,10 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
 @Composable
 private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
     val numbers = page.numberedPages()
+    val previous = page.pages.firstOrNull { it.label.trim().lowercase() in setOf("prev", "previous", "‹", "«", "<") }?.url
     val all = (numbers.map { it.label.trim().toInt() } + page.currentPage).distinct().sorted()
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (previous != null) item { TextButton(onClick = { open(previous) }) { Text("上一页") } }
         all.forEachIndexed { index, n ->
             if (index > 0 && n > all[index - 1] + 1) item { Text("…") }
             item {
@@ -307,6 +324,7 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
                 FilterChip(selected = n == page.currentPage, onClick = { if (n != page.currentPage && link != null) open(link.url) }, label = { Text(n.toString()) })
             }
         }
+        page.next?.let { next -> item { TextButton(onClick = { open(next) }) { Text("下一页") } } }
     }
 }
 
@@ -345,7 +363,7 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
                 var show by remember { mutableStateOf(false) }
                 Box { TextButton(onClick = { show = true }) { Text(if (index == 0) "主要筛选" else "其他筛选 ${index + 1}") }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
             }
-            if (unmapped.isNotEmpty()) Text("有 ${unmapped.size} 项未映射控件，详见日志。", style = MaterialTheme.typography.bodySmall)
+            if (unmapped.isNotEmpty()) Text("部分网页选项暂未接入（${unmapped.size}）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.weight(1f)) {
                 form.fields.sortedBy { it.kind().ordinal }.forEach { field ->
                     val selected = values[field.key].orEmpty()
