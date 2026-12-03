@@ -1,5 +1,17 @@
 # YProjectJAV
 
-Independent native Android catalogue browser. Kotlin, Jetpack Compose and Material 3. No player or WebView.
+Independent native Android catalogue browser: Kotlin, Jetpack Compose, Material 3. No WebView or player.
 
-Initial implementation and verification status are documented in the repository.
+## Current implementation
+- Native catalogue, search, detail, discovered navigation and pagination.
+- Dynamic GET-form controls: select, text, radio and checkbox; preserves named values and repeated keys.
+- Local favorites and browsing history, configurable 1–3 columns, copyable diagnostic log.
+- Same-origin HTTPS navigation, bounded responses, visible HTTP errors; no challenge bypass.
+- Unit tests use synthetic HTML. GitHub Actions builds and tests Debug.
+
+## Important limitations
+The search parameter and /movie/ route are documented by publicly available parser examples. The homepage exposes sorting, update ranges, editor ratings, cast, maker, tags and ranking; some controls load dynamically through JavaScript. This initial implementation can only render named HTML controls and actual same-origin links, not undiscovered AJAX endpoints or JS-only interactions. Live-site coverage and Android-device validation remain outstanding. It does not implement downloads, streaming or a browser fallback. No claim of full website parity.
+
+Design inspired by Mihon (source abstraction) and ShowCase (catalogue layout). No source code copied from either. Use only authorized data and respect site terms.
+
+Build: JDK 17, Android SDK 35, Gradle 8.11.1. Run `gradle :app:testDebugUnitTest :app:assembleDebug`.

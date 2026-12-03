@@ -1,0 +1,14 @@
+package com.yagay.yprojectjav.catalog
+
+data class Entry(val url: String, val title: String, val image: String = "", val summary: String = "")
+data class NavLink(val label: String, val url: String)
+data class Option(val label: String, val value: String)
+data class Filter(val key: String, val label: String, val options: List<Option>, val multiple: Boolean, val selected: Set<String> = emptySet(), val text: Boolean = false)
+data class FilterForm(val action: String, val fields: List<Filter>, val hidden: Map<String, String>)
+data class CatalogPage(val url: String, val entries: List<Entry>, val navigation: List<NavLink>, val next: String?, val pages: List<NavLink>, val form: FilterForm?, val detail: Entry? = null, val description: String = "")
+interface CatalogSource {
+    val home: String
+    fun search(query: String): String
+    fun apply(form: FilterForm, selected: Map<String, Set<String>>): String
+    suspend fun load(url: String): CatalogPage
+}
