@@ -24,6 +24,9 @@ class Store(context: Context) {
         prefs.edit().putString(key, array.toString()).apply()
     }
 
+    fun searchHistory(): List<String> = runCatching { val a = JSONArray(prefs.getString("searchHistory", "[]") ?: "[]"); List(a.length()) { a.getString(it) } }.getOrDefault(emptyList())
+    fun saveSearchHistory(items: List<String>) { prefs.edit().putString("searchHistory", JSONArray(items.distinct().take(30)).toString()).apply() }
+
     fun columns(): Int = prefs.getInt("columns", 2).coerceIn(1, 3)
     fun columns(value: Int) { prefs.edit().putInt("columns", value.coerceIn(1, 3)).apply() }
 }

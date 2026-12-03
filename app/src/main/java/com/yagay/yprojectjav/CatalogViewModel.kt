@@ -10,47 +10,65 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList())
+data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList())
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
-    private val source: CatalogSource = ProjectSource()
+    private val source = ProjectSource()
     private val store = Store(app)
     private val back = ArrayDeque<CatalogPage>()
     private var request: Job? = null
     private var failedAppend = false
-    private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns()))
+    private var pendingRemember = false
+    private val visitedPages = mutableSetOf<String>()
+    private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns(), searchHistory = store.searchHistory()))
     val state = _state.asStateFlow()
     init { open(source.home, remember = false) }
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
     fun home() = open(source.home)
     fun ranking() = open("https://projectjav.com/mostviewed")
     fun jump(page: Int) { val current = _state.value.page ?: return; current.pages.firstOrNull { it.label.trim().toIntOrNull() == page }?.let { open(it.url); return }; if (current.lastPage != null && page in 1..current.lastPage && current.url.startsWith(source.home) && current.pages.any { it.url.contains("page=") }) { val url = current.url.toHttpUrl().newBuilder().setQueryParameter("page", page.toString()).build().toString(); open(url) } }
-    fun search(query: String) = open(source.search(query))
+    fun search(query: String) {
+        val value = query.trim()
+        if (value.isNotBlank()) {
+            val history = (listOf(value) + _state.value.searchHistory).distinct().take(30)
+            store.saveSearchHistory(history)
+            _state.value = _state.value.copy(searchHistory = history)
+        }
+        open(source.searchWithin(_state.value.page?.url, value))
+    }
+    fun clearSearchHistory() { store.saveSearchHistory(emptyList()); _state.value = _state.value.copy(searchHistory = emptyList()) }
     fun filter(form: FilterForm, values: Map<String, Set<String>>) = open(source.apply(form, values))
     fun next() { _state.value.page?.next?.let { open(it, append = true) } }
-    fun retry() { val s = _state.value; open(s.target.ifBlank { source.home }, append = failedAppend, remember = false) }
+    fun retry() { val s = _state.value; open(if (s.error == null) s.browseRoot.ifBlank { s.target.ifBlank { source.home } } else s.target.ifBlank { source.home }, append = s.error != null && failedAppend, remember = s.error != null && pendingRemember) }
     fun back() {
         if (back.isEmpty()) return
         request?.cancel()
         val page = back.removeLast()
-        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, canBack = back.isNotEmpty())
+        failedAppend = false
+        visitedPages.clear()
+        visitedPages.add(page.url)
+        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = page.url, canBack = back.isNotEmpty())
     }
     fun open(url: String, append: Boolean = false, remember: Boolean = true) {
         if (!ProjectSource.isAllowed(url)) return
         val old = _state.value.page
-        if (append && _state.value.loading) return
+        if (append && (_state.value.loading || url in visitedPages)) return
         failedAppend = append
+        pendingRemember = remember
         request?.cancel()
         _state.value = _state.value.copy(loading = true, error = null, target = url)
         log("LOAD ${if (append) "next" else "page"}")
         request = viewModelScope.launch {
             try {
                 var result = source.load(url)
-                if (append && old != null) result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = (old.navigation + result.navigation).distinctBy { it.url }, next = result.next?.takeUnless { it == old.url || it == result.url || result.entries.all { entry -> old.entries.any { it.url == entry.url } } })
+                if (!append) visitedPages.clear()
+                visitedPages.add(url)
+                visitedPages.add(result.url)
+                if (append && old != null) result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = (old.navigation + result.navigation).distinctBy { it.url }, next = result.next?.takeUnless { it in visitedPages })
                 else if (remember && old != null && old.url != result.url) { back.addLast(old); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
-                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, canBack = back.isNotEmpty(), directory = (_state.value.directory + result.navigation).distinctBy { it.url }.take(3000))
+                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = (_state.value.directory + result.navigation).distinctBy { it.url }.take(3000))
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")
                 failedAppend = false

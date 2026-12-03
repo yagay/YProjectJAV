@@ -21,3 +21,6 @@ Separate named GET forms are retained; standalone controls are reported rather t
 
 ## Expanded catalogue navigation
 Verified page families include /mostviewed, /actress/ and /tag/, and numeric page links. Native ranking entry, grouped discovered links, directory search, numeric jump, preserved metadata, and pagination loop guard are provided. Ranking time ranges are taken from actual page links. Dynamic option endpoints and exact full site coverage are still unverified; no fabricated query parameters or WebView fallback.
+
+## Native browsing and state improvements
+Mixed card/list layouts are parsed together; unrecognized named or empty controls are diagnosed instead of being presented as functional filters. Search on the root catalogue preserves its active query filters and resets pagination; separate GET filter forms retain the search term when their action matches the current path. Native directory pages without movie cards display discovered links. Search history, current list refresh, page-cycle protection and a visible coverage dialog are included. Live AJAX endpoints are still not verified; all tests are synthetic fixtures.

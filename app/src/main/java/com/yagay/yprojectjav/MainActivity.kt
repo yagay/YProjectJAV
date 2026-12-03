@@ -52,6 +52,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var directoryQuery by rememberSaveable { mutableStateOf("") }
     var jumpOpen by rememberSaveable { mutableStateOf(false) }
     var jumpText by rememberSaveable { mutableStateOf("") }
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var coverageOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(tab != 0 || state.canBack) { if (tab != 0) tab = 0 else vm.back() }
     Scaffold(topBar = { TopAppBar(title = { Text("YProjectJAV") }, actions = {
         if (state.canBack) TextButton(onClick = { tab = 0; vm.back() }) { Text("返回") }
@@ -73,6 +75,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     Row(Modifier.padding(horizontal = 12.dp)) {
                         TextButton(onClick = { filterOpen = true }, enabled = page?.forms?.isNotEmpty() == true) { Text("筛选 / 排序") }
                         TextButton(onClick = { vm.retry() }) { Text("刷新") }
+                        TextButton(onClick = { historyOpen = true }) { Text("搜索历史") }
                         if (page?.pages?.isNotEmpty() == true) TextButton(onClick = { jumpText = page.currentPage.toString(); jumpOpen = true }) { Text("跳页") }
                     }
                     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,7 +84,11 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         items(page?.groups?.firstOrNull { it.label == "排行榜" }?.links.orEmpty()) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
                         items(page?.groups?.firstOrNull { it.label == "标签与分类" }?.links.orEmpty().take(12)) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
                     }
-                    if (page != null && page.detail == null) Text("第 ${page.currentPage} 页 · 已加载 ${page.entries.size} 条", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
+                    if (page != null && page.detail == null) {
+                        if (page.heading.isNotBlank()) Text(page.heading, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("第 ${page.currentPage} 页 · 已加载 ${page.entries.size} 条", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
+                        if (page.unmapped.isNotEmpty()) TextButton(onClick = { coverageOpen = true }) { Text("未映射网页选项 ${page.unmapped.size} 项") }
+                    }
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
@@ -98,7 +105,15 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             items(page.navigation) { link -> TextButton(onClick = { vm.open(link.url) }) { Text(link.label) } }
                         }
                     } else {
-                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next)
+                        if (page != null && page.entries.isEmpty() && page.navigation.isNotEmpty()) {
+                            LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                                page.groups.forEach { group ->
+                                    item { Text(group.label, style = MaterialTheme.typography.titleMedium) }
+                                    items(group.links) { link -> ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { vm.open(link.url) }) }
+                                }
+                                if (page.next != null) item { OutlinedButton(onClick = vm::next, enabled = !state.loading) { Text("加载下一页") } }
+                            }
+                        } else key(state.browseRoot) { EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next) }
                     }
                 }
                 1 -> {
@@ -133,6 +148,12 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                 }
             }
         }
+    }
+    if (historyOpen) {
+        AlertDialog(onDismissRequest = { historyOpen = false }, title = { Text("搜索历史") }, text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(state.searchHistory) { value -> ListItem(headlineContent = { Text(value) }, modifier = Modifier.clickable { query = value; historyOpen = false; vm.search(value) }) }; if (state.searchHistory.isEmpty()) item { Text("没有搜索历史") } } }, confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("关闭") } }, dismissButton = { TextButton(onClick = vm::clearSearchHistory) { Text("清除") } })
+    }
+    if (coverageOpen && page != null) {
+        AlertDialog(onDismissRequest = { coverageOpen = false }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。以下控件尚未映射，不能保证与网站完全一致。") }; items(page.unmapped) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { coverageOpen = false }) { Text("关闭") } })
     }
     if (jumpOpen && page != null) {
         AlertDialog(onDismissRequest = { jumpOpen = false }, title = { Text("跳转页码") }, text = { Column { OutlinedTextField(jumpText, { jumpText = it.filter(Char::isDigit).take(6) }, label = { Text("页码") }, singleLine = true); page.lastPage?.let { Text("当前已发现页码上限：$it") } } }, confirmButton = { TextButton(onClick = { jumpText.toIntOrNull()?.let(vm::jump); jumpOpen = false }, enabled = jumpText.toIntOrNull()?.let { n -> page.pages.any { it.label.trim().toIntOrNull() == n } || n in 1..(page.lastPage ?: 0) } == true) { Text("跳转") } }, dismissButton = { TextButton(onClick = { jumpOpen = false }) { Text("取消") } })

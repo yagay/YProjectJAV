@@ -31,6 +31,24 @@ class ProjectSourceTest {
         assertEquals("https://projectjav.com/?page=3", p.next)
         assertEquals(setOf("排行榜", "演员", "标签与分类"), p.groups.map { it.label }.toSet())
     }
+    @Test fun searchRetainsExistingRootFiltersButResetsPage() {
+        val source = ProjectSource()
+        val url = source.searchWithin("https://projectjav.com/?sort=old&page=9&searchTerm=first", "new")
+        assertTrue(url.contains("sort=old"))
+        assertTrue(url.contains("searchTerm=new"))
+        assertFalse(url.contains("page="))
+        assertFalse(source.searchWithin("https://projectjav.com/tag/example", "new").contains("/tag/"))
+    }
+
+    @Test fun discoversLinksOutsideKnownCardAndEmptyControls() {
+        val url = "https://projectjav.com/"
+        val html = """<main><div class="video-item"><h3><a href="/movie/sample-1">First entry</a></h3></div><article><a href="/movie/sample-2">Second entry</a></article><a href="/movie/sample-3">Third entry</a></main><form action="/"><select name="lookup" aria-label="Lookup"></select><input name="searchTerm"/></form>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(3, p.entries.size)
+        assertTrue(p.unmapped.contains("Lookup"))
+        assertFalse(p.forms.flatMap { it.fields }.any { it.key == "lookup" })
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))
