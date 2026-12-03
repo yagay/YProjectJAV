@@ -66,7 +66,24 @@ class ProjectSource : CatalogSource {
                 url.port == 443 && url.username.isEmpty() && url.password.isEmpty()
         }
 
-        private fun Element.safeHref(): String? = absUrl("href").takeIf { isAllowed(it) }
+        private fun Element.safeHref(): String? = absUrl("href").takeIf { isAllowed(it) && !attr("href").startsWith("#") }?.toHttpUrl()?.newBuilder()?.fragment(null)?.build()?.toString()
+        fun groupOf(url: String): String? {
+            val u = url.toHttpUrlOrNull() ?: return null
+            val segment = u.pathSegments.firstOrNull().orEmpty().lowercase()
+            return when {
+                segment in setOf("mostviewed", "ranking", "rankings", "top") -> "排行榜"
+                segment in setOf("actress", "actresses", "actor", "actors") -> "演员"
+                segment in setOf("maker", "makers", "studio", "studios") -> "制作商"
+                segment in setOf("tag", "tags", "category", "categories") -> "标签与分类"
+                u.queryParameterNames.any { it.contains("rate", true) } -> "评分"
+                u.queryParameterNames.any { it.contains("sort", true) } -> "排序"
+                u.queryParameterNames.any { it.contains("updated", true) } -> "更新时间"
+                u.queryParameterNames.any { it.contains("actress", true) } -> "演员"
+                u.queryParameterNames.any { it.contains("maker", true) } -> "制作商"
+                u.queryParameterNames.any { it.contains("tag", true) } -> "标签与分类"
+                else -> null
+            }
+        }
         private fun isDetail(url: String): Boolean = url.toHttpUrlOrNull()?.encodedPath?.startsWith("/movie/") == true
         private fun clean(value: String): String = value.trim().replace(Regex("\\s+"), " ")
         private fun image(element: Element): String {
@@ -100,8 +117,9 @@ class ProjectSource : CatalogSource {
         }
 
         fun parse(doc: Document, url: String): CatalogPage {
-            val cards = doc.select(".video-item").ifEmpty { doc.select("article, .card") }
-            val entries = cards.mapNotNull { card ->
+            val cards = doc.select(".video-item").ifEmpty { doc.select("article, .card").filter { it.select("a[href]").any { a -> a.safeHref()?.let(::isDetail) == true } } }
+            val cardRoots = cards.toMutableList()
+            val entries = cardRoots.mapNotNull { card ->
                 val links = card.select("a[href]").filter { it.safeHref()?.let(::isDetail) == true }
                 val link = links.firstOrNull { it.closest("h1,h2,h3,h4,h5,h6") != null && it.text().isNotBlank() }
                     ?: links.filterNot { it.text().contains("more torrents", true) }.maxByOrNull { clean(it.text()).length }
@@ -118,13 +136,16 @@ class ProjectSource : CatalogSource {
                 if (label.isBlank() || isDetail(address) || address == url || address.endsWith("#")) null
                 else NavLink(label, address)
             }.distinctBy { it.label to it.url }
-            val pages = doc.select(".pagination a[href], a[rel=next], a[rel=prev]").mapNotNull { a ->
+            val currentPage = url.toHttpUrl().queryParameter("page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val pageAnchors = (doc.select(".pagination a[href], a[rel=next], a[rel=prev]") + doc.select("a[href]").filter { a -> a.text().trim().toIntOrNull() != null && a.safeHref()?.toHttpUrlOrNull()?.queryParameter("page") != null }).distinct()
+            val pages = pageAnchors.mapNotNull { a ->
                 val address = a.safeHref() ?: return@mapNotNull null
                 NavLink(clean(a.text()).ifBlank { a.attr("rel") }, address)
             }.distinctBy { it.url }
             val next = doc.selectFirst("a[rel=next], .pagination .next a[href], .pagination a[aria-label=Next]")?.safeHref()
                 ?: pages.firstOrNull { it.label.lowercase() in setOf("next", "›", "»", ">") }?.url
                 ?: doc.selectFirst(".pagination .active + li a[href]")?.safeHref()
+                ?: pages.firstOrNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() == currentPage + 1 }?.url
             val detail = if (isDetail(url)) {
                 val title = doc.selectFirst("h1")?.text()?.let(::clean)
                     ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.let(::clean)
@@ -134,12 +155,11 @@ class ProjectSource : CatalogSource {
                 Entry(url, title, cover.ifBlank { image(content) }, "", facts(content), related(content, url))
             } else null
             val description = if (detail != null) doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
-            val navigation = anchors.filterNot { it.label.toIntOrNull() != null || pages.any { p -> p.url == it.url } }
-                .filter { link ->
-                    val u = link.url.toHttpUrl()
-                    u.encodedPath == "/" || u.encodedPath.split('/').any { it.lowercase() in setOf("tag", "tags", "actress", "actresses", "maker", "makers", "ranking", "rankings", "top", "search", "category", "categories") } ||
-                        u.queryParameterNames.any { it.lowercase().contains("tag") || it.lowercase().contains("maker") || it.lowercase().contains("actress") || it.lowercase().contains("rate") || it.lowercase().contains("sort") || it.lowercase().contains("rank") }
-                }.take(500)
+            val navigation = anchors.filterNot { pages.any { p -> p.url == it.url } }
+                .filter { groupOf(it.url) != null }.take(1000)
+            val groups = navigation.groupBy { groupOf(it.url) ?: "其他" }.map { (label, links) -> NavGroup(label, links.distinctBy { it.url }) }
+            val heading = doc.selectFirst("h1")?.text()?.let(::clean).orEmpty()
+            val lastPage = pages.mapNotNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() }.maxOrNull()
             val forms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
                 .mapNotNull { element ->
                     val copy = element.clone()
@@ -147,12 +167,13 @@ class ProjectSource : CatalogSource {
                     parseForm(copy, url)
                 }.distinctBy { it.action to it.fields.map { f -> f.key } }.sortedByDescending { it.fields.size }
             val form = forms.firstOrNull()
-            val unmapped = doc.select("select, input").filter { element ->
-                element.closest("form") == null && !element.hasAttr("form") && element.attr("type").lowercase() !in setOf("hidden","button","submit","password")
+            val mappedKeys = forms.flatMap { it.fields }.map { it.key }.toSet()
+            val unmapped = doc.select("select, input, textarea, [role=combobox]").filter { element ->
+                (element.attr("name").isBlank() || element.attr("name") !in mappedKeys || (element.tagName() == "select" && element.select("option").isEmpty())) && element.attr("type").lowercase() !in setOf("hidden","button","submit","password")
             }.map { element ->
                 clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { element.attr("name").ifBlank { element.id() } } })
             }.filter { it.isNotBlank() }.distinct().take(50)
-            return CatalogPage(url, entries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped)
+            return CatalogPage(url, entries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage)
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {
@@ -183,6 +204,7 @@ class ProjectSource : CatalogSource {
                 }
             val hidden = root.select("input[type=hidden][name]:not([disabled])").associate { it.attr("name") to it.attr("value") }
                 .filterKeys { !it.contains("token", true) && !it.contains("csrf", true) }
+            root.select("textarea[name]:not([disabled])").forEach { field -> fields += Filter(field.attr("name"), label(field), emptyList(), false, setOf(url.toHttpUrl().queryParameter(field.attr("name")) ?: field.text()), true, emptySet()) }
             val unique = fields.distinctBy { it.key }
             return if (unique.isEmpty()) null else FilterForm(action, unique, hidden, root.attr("aria-label").ifBlank { root.id() }.ifBlank { unique.joinToString(" / ") { it.label }.take(100) })
         }

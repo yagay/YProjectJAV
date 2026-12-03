@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var query by rememberSaveable { mutableStateOf("") }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
     var formIndex by rememberSaveable { mutableIntStateOf(0) }
+    var directoryQuery by rememberSaveable { mutableStateOf("") }
+    var jumpOpen by rememberSaveable { mutableStateOf(false) }
+    var jumpText by rememberSaveable { mutableStateOf("") }
     BackHandler(tab != 0 || state.canBack) { if (tab != 0) tab = 0 else vm.back() }
     Scaffold(topBar = { TopAppBar(title = { Text("YProjectJAV") }, actions = {
         if (state.canBack) TextButton(onClick = { tab = 0; vm.back() }) { Text("返回") }
@@ -69,8 +73,15 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     Row(Modifier.padding(horizontal = 12.dp)) {
                         TextButton(onClick = { filterOpen = true }, enabled = page?.forms?.isNotEmpty() == true) { Text("筛选 / 排序") }
                         TextButton(onClick = { vm.retry() }) { Text("刷新") }
-                        if (page?.pages?.isNotEmpty() == true) TextButton(onClick = { tab = 1 }) { Text("跳页") }
+                        if (page?.pages?.isNotEmpty() == true) TextButton(onClick = { jumpText = page.currentPage.toString(); jumpOpen = true }) { Text("跳页") }
                     }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item { AssistChip(onClick = { vm.home() }, label = { Text("首页") }) }
+                        item { AssistChip(onClick = { vm.ranking() }, label = { Text("排行榜") }) }
+                        items(page?.groups?.firstOrNull { it.label == "排行榜" }?.links.orEmpty()) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
+                        items(page?.groups?.firstOrNull { it.label == "标签与分类" }?.links.orEmpty().take(12)) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) }
+                    }
+                    if (page != null && page.detail == null) Text("第 ${page.currentPage} 页 · 已加载 ${page.entries.size} 条", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
@@ -91,12 +102,16 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                 }
                 1 -> {
+                    OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索已发现的分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
+                    val groups = state.directory.filter { it.label.contains(directoryQuery, true) }.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }
+                    var expandedGroup by rememberSaveable { mutableStateOf("标签与分类") }
                     LazyColumn(contentPadding = PaddingValues(12.dp)) {
-                        item { Text("网页目录与分类", style = MaterialTheme.typography.titleLarge) }
-                        if (page?.navigation.isNullOrEmpty()) item { Text("当前页面未发现可用分类。") }
-                        items(page?.navigation.orEmpty()) { link -> ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { tab = 0; vm.open(link.url) }) }
-                        if (page?.pages?.isNotEmpty() == true) item { Text("页码", style = MaterialTheme.typography.titleLarge) }
-                        items(page?.pages.orEmpty()) { link -> TextButton(onClick = { tab = 0; vm.open(link.url) }) { Text(link.label) } }
+                        item { ListItem(headlineContent = { Text("排行榜") }, supportingContent = { Text("网站提供的不同时间范围") }, modifier = Modifier.clickable { tab = 0; vm.ranking() }) }
+                        groups.forEach { (label, links) ->
+                            item { ListItem(headlineContent = { Text(label) }, supportingContent = { Text("${links.size} 项 · 点击展开") }, modifier = Modifier.clickable { expandedGroup = if (expandedGroup == label) "" else label }) }
+                            if (expandedGroup == label || directoryQuery.isNotBlank()) items(links) { link -> ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { tab = 0; vm.open(link.url) }) }
+                        }
+                        if (groups.isEmpty()) item { Text("尚未发现匹配的分类。") }
                     }
                 }
                 2 -> EntryGrid(state.favorites, state, { tab = 0; vm.open(it.url) }, vm::toggle)
@@ -118,6 +133,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                 }
             }
         }
+    }
+    if (jumpOpen && page != null) {
+        AlertDialog(onDismissRequest = { jumpOpen = false }, title = { Text("跳转页码") }, text = { Column { OutlinedTextField(jumpText, { jumpText = it.filter(Char::isDigit).take(6) }, label = { Text("页码") }, singleLine = true); page.lastPage?.let { Text("当前已发现页码上限：$it") } } }, confirmButton = { TextButton(onClick = { jumpText.toIntOrNull()?.let(vm::jump); jumpOpen = false }, enabled = jumpText.toIntOrNull()?.let { n -> page.pages.any { it.label.trim().toIntOrNull() == n } || n in 1..(page.lastPage ?: 0) } == true) { Text("跳转") } }, dismissButton = { TextButton(onClick = { jumpOpen = false }) { Text("取消") } })
     }
     if (filterOpen && page != null && page.forms.isNotEmpty()) {
         val index = formIndex.coerceIn(page.forms.indices)
@@ -148,7 +166,7 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
         Column(Modifier.padding(10.dp)) {
             Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (entry.summary.isNotBlank()) Text(entry.summary, maxLines = 2, style = MaterialTheme.typography.bodySmall)
-            entry.facts.filterNot { it == entry.summary }.take(3).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+            entry.facts.filterNot { it == entry.summary }.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
         }
     }

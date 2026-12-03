@@ -18,3 +18,6 @@ Build: JDK 17, Android SDK 35, Gradle 8.11.1. Run `gradle :app:testDebugUnitTest
 
 ## Catalogue coverage update
 Separate named GET forms are retained; standalone controls are reported rather than guessed. Native cards now retain additional metadata, related catalogue links, and detail facts. Dynamic JavaScript-only endpoints remain unverified. Tests use synthetic fixtures, not live-site parity checks.
+
+## Expanded catalogue navigation
+Verified page families include /mostviewed, /actress/ and /tag/, and numeric page links. Native ranking entry, grouped discovered links, directory search, numeric jump, preserved metadata, and pagination loop guard are provided. Ranking time ranges are taken from actual page links. Dynamic option endpoints and exact full site coverage are still unverified; no fabricated query parameters or WebView fallback.

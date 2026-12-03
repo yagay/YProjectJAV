@@ -10,14 +10,16 @@ class Store(context: Context) {
         val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
         List(array.length()) { index ->
             val item = array.getJSONObject(index)
-            Entry(item.getString("url"), item.getString("title"), item.optString("image"), item.optString("summary"))
+            val facts = item.optJSONArray("facts") ?: JSONArray()
+            val related = item.optJSONArray("related") ?: JSONArray()
+            Entry(item.getString("url"), item.getString("title"), item.optString("image"), item.optString("summary"), List(facts.length()) { facts.getString(it) }, List(related.length()) { i -> related.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.filter { ProjectSource.isAllowed(it.url) })
         }.filter { ProjectSource.isAllowed(it.url) }
     }.getOrDefault(emptyList())
 
     fun save(key: String, entries: List<Entry>) {
         val array = JSONArray()
         entries.distinctBy { it.url }.take(1000).forEach {
-            array.put(JSONObject().put("url", it.url).put("title", it.title).put("image", it.image).put("summary", it.summary))
+            array.put(JSONObject().put("url", it.url).put("title", it.title).put("image", it.image).put("summary", it.summary).put("facts", JSONArray(it.facts)).put("related", JSONArray(it.related.map { link -> JSONObject().put("label", link.label).put("url", link.url) })))
         }
         prefs.edit().putString(key, array.toString()).apply()
     }

@@ -22,6 +22,15 @@ class ProjectSourceTest {
         assertEquals("Example", p.entries.single().related.single().label)
         assertEquals(setOf("old"), p.forms.first { it.fields.any { f -> f.key == "sort" } }.fields.single().selected)
     }
+    @Test fun groupsRealRouteShapesAndFindsNumericNextPage() {
+        val url = "https://projectjav.com/?page=2"
+        val html = """<a href="/mostviewed">Ranking</a><a href="/actress/example-1">Performer</a><a href="/tag/example-2">Category</a><a href="/?page=3">3</a><a href="/?page=12">12</a>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(2, p.currentPage)
+        assertEquals(12, p.lastPage)
+        assertEquals("https://projectjav.com/?page=3", p.next)
+        assertEquals(setOf("排行榜", "演员", "标签与分类"), p.groups.map { it.label }.toSet())
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))
