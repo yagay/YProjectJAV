@@ -47,6 +47,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
+    var formIndex by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(tab != 0 || state.canBack) { if (tab != 0) tab = 0 else vm.back() }
     Scaffold(topBar = { TopAppBar(title = { Text("YProjectJAV") }, actions = {
         if (state.canBack) TextButton(onClick = { tab = 0; vm.back() }) { Text("返回") }
@@ -66,7 +67,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         Button(onClick = { vm.search(query) }, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically)) { Text("搜索") }
                     }
                     Row(Modifier.padding(horizontal = 12.dp)) {
-                        TextButton(onClick = { filterOpen = true }, enabled = page?.form != null) { Text("筛选 / 排序") }
+                        TextButton(onClick = { filterOpen = true }, enabled = page?.forms?.isNotEmpty() == true) { Text("筛选 / 排序") }
                         TextButton(onClick = { vm.retry() }) { Text("刷新") }
                         if (page?.pages?.isNotEmpty() == true) TextButton(onClick = { tab = 1 }) { Text("跳页") }
                     }
@@ -79,6 +80,10 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { EntryCard(detail, state.favorites.any { it.url == detail.url }, {}, { vm.toggle(detail) }) }
                             if (page.description.isNotBlank()) item { Text(page.description) }
+                            items(detail.facts) { fact -> Text(fact, style = MaterialTheme.typography.bodyMedium) }
+                            items(detail.related) { link -> TextButton(onClick = { vm.open(link.url) }) { Text(link.label) } }
+                            if (page.entries.any { it.url != detail.url }) item { Text("相关资料", style = MaterialTheme.typography.titleLarge) }
+                            items(page.entries.filter { it.url != detail.url }) { entry -> EntryCard(entry, state.favorites.any { it.url == entry.url }, { vm.open(entry.url) }, { vm.toggle(entry) }) }
                             items(page.navigation) { link -> TextButton(onClick = { vm.open(link.url) }) { Text(link.label) } }
                         }
                     } else {
@@ -114,8 +119,10 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
             }
         }
     }
-    if (filterOpen && page?.form != null) {
-        FilterSheet(page.form, onDismiss = { filterOpen = false }, onApply = { values -> filterOpen = false; vm.filter(page.form, values) })
+    if (filterOpen && page != null && page.forms.isNotEmpty()) {
+        val index = formIndex.coerceIn(page.forms.indices)
+        val form = page.forms[index]
+        FilterSheet(form, page.forms, index, { formIndex = it }, page.unmapped, onDismiss = { filterOpen = false }, onApply = { values -> filterOpen = false; vm.filter(form, values) })
     }
 }
 
@@ -141,6 +148,7 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
         Column(Modifier.padding(10.dp)) {
             Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (entry.summary.isNotBlank()) Text(entry.summary, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+            entry.facts.filterNot { it == entry.summary }.take(3).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
         }
     }
@@ -148,13 +156,18 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilterSheet(form: FilterForm, onDismiss: () -> Unit, onApply: (Map<String, Set<String>>) -> Unit) {
+private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, selectForm: (Int) -> Unit, unmapped: List<String>, onDismiss: () -> Unit, onApply: (Map<String, Set<String>>) -> Unit) {
     val values = remember(form) { mutableStateMapOf<String, Set<String>>().apply { form.fields.forEach { put(it.key, it.selected) } } }
     var expanded by remember(form) { mutableStateOf("") }
     var optionQuery by remember(expanded) { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(16.dp)) {
             Text("网页筛选", style = MaterialTheme.typography.titleLarge)
+            if (forms.size > 1) {
+                var show by remember { mutableStateOf(false) }
+                Box { TextButton(onClick = { show = true }) { Text("表单 ${index + 1} / ${forms.size}") }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
+            }
+            if (unmapped.isNotEmpty()) Text("有 ${unmapped.size} 项未映射控件，详见日志。", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f)) {
                 items(form.fields, key = { it.key }) { field ->
                     val selected = values[field.key].orEmpty()
@@ -175,7 +188,7 @@ private fun FilterSheet(form: FilterForm, onDismiss: () -> Unit, onApply: (Map<S
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { values.clear(); form.fields.forEach { values[it.key] = emptySet() } }) { Text("清除") }
+                OutlinedButton(onClick = { values.clear(); form.fields.forEach { values[it.key] = it.defaults } }) { Text("清除") }
                 Button(onClick = { onApply(values.toMap()) }, modifier = Modifier.weight(1f)) { Text("应用筛选") }
             }
         }

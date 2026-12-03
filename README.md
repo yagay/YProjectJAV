@@ -15,3 +15,6 @@ The search parameter and /movie/ route are documented by publicly available pars
 Design inspired by Mihon (source abstraction) and ShowCase (catalogue layout). No source code copied from either. Use only authorized data and respect site terms.
 
 Build: JDK 17, Android SDK 35, Gradle 8.11.1. Run `gradle :app:testDebugUnitTest :app:assembleDebug`.
+
+## Catalogue coverage update
+Separate named GET forms are retained; standalone controls are reported rather than guessed. Native cards now retain additional metadata, related catalogue links, and detail facts. Dynamic JavaScript-only endpoints remain unverified. Tests use synthetic fixtures, not live-site parity checks.

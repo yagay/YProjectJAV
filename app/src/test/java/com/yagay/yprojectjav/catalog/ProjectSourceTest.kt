@@ -11,6 +11,17 @@ class ProjectSourceTest {
         assertEquals("sort", p.form!!.fields.first().key)
         assertEquals("https://projectjav.com/?page=2", p.next)
     }
+    @Test fun preservesCardMetadataAndSeparateForms() {
+        val url = "https://projectjav.com/?sort=old&page=3"
+        val html = """<form action="/"><select name="sort"><option value="new">New</option><option value="old">Old</option></select></form><form action="/"><input name="searchTerm"/></form><input id="lookup" placeholder="Lookup"/><div class="video-item"><h3><a href="/movie/sample-1">Sample entry</a></h3><a href="/movie/sample-1">2026-01-01 | 123</a><a href="/category/example">Example</a></div>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(2, p.forms.size)
+        assertTrue(p.unmapped.contains("Lookup"))
+        assertEquals("Sample entry", p.entries.single().title)
+        assertTrue(p.entries.single().facts.contains("2026-01-01 | 123"))
+        assertEquals("Example", p.entries.single().related.single().label)
+        assertEquals(setOf("old"), p.forms.first { it.fields.any { f -> f.key == "sort" } }.fields.single().selected)
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))
