@@ -38,7 +38,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         val action = form.action.toHttpUrl()
         val context = form.contextUrl.toHttpUrlOrNull()?.takeIf { isAllowed(form.contextUrl) && it.host == action.host && it.encodedPath == action.encodedPath }
         val builder = action.newBuilder()
-        context?.queryParameterNames?.filter { name -> name == "searchTerm" && name !in action.queryParameterNames }?.forEach { key -> context.queryParameterValues(key).forEach { builder.addQueryParameter(key, it) } }
+        context?.queryParameterNames?.filter { name -> (name == "searchTerm" || name in form.preserveKeys) && name !in action.queryParameterNames }?.forEach { key -> context.queryParameterValues(key).forEach { builder.addQueryParameter(key, it) } }
         (form.hidden.keys + form.fields.map { it.key } + listOf("page", "p", "pageNumber")).forEach { builder.removeAllQueryParameters(it) }
         form.hidden.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         form.fields.forEach { field ->
@@ -206,12 +206,21 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 section.select("a[href]").mapNotNull { a -> a.safeHref()?.takeIf { groupOf(it) == "标签与分类" }?.let { NavLink(clean(a.text()), it) } }.filter { it.label.isNotBlank() }.distinctBy { it.url }.takeIf { it.isNotEmpty() }
             }.orEmpty()
             val lastPage = (pages.mapNotNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() } + currentPage).maxOrNull()
-            val forms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
+            val rawForms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
                 .mapNotNull { element ->
                     val copy = element.clone()
                     if (element.id().isNotBlank()) doc.select("[form]").filter { it.attr("form") == element.id() && it.closest("form") != element }.forEach { copy.appendChild(it.clone()) }
+                    copy.select("input[list]").forEach { input ->
+                        val id = input.attr("list")
+                        if (id.isNotBlank() && copy.select("datalist").none { it.id() == id }) doc.getElementById(id)?.takeIf { it.tagName() == "datalist" }?.let { copy.appendChild(it.clone()) }
+                    }
                     parseForm(copy, url)
                 }.distinctBy { it.action to it.fields.map { f -> f.key } }.sortedByDescending { it.fields.size }
+            val forms = rawForms.map { form ->
+                val action = form.action.toHttpUrl()
+                val peerKeys = rawForms.filter { other -> other.action.toHttpUrl().let { it.host == action.host && it.encodedPath == action.encodedPath } }.flatMap { it.fields.map(Filter::key) }.toSet()
+                form.copy(preserveKeys = peerKeys)
+            }
             val form = forms.firstOrNull()
             val mappedKeys = forms.flatMap { it.fields }.map { it.key }.toSet()
             val unmapped = doc.select("select, input, textarea, [role=combobox], [role=listbox], [role=slider]").filter { element ->
@@ -219,7 +228,16 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }.map { element ->
                 clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { element.attr("name").ifBlank { element.id() } } })
             }.filter { it.isNotBlank() }.distinct().take(50)
-            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags)
+            val countPattern = Regex("(?i)^[0-9][0-9,]*\\+?\\s+(?:movies|results|items)$")
+            val resultCount = doc.select("body *").firstOrNull { it.childrenSize() == 0 && countPattern.matches(clean(it.text())) }?.text()?.let(::clean).orEmpty()
+            val featured = if (url.toHttpUrl().encodedPath == "/" && url.toHttpUrl().querySize == 0) {
+                doc.select("a[href]").firstNotNullOfOrNull { a ->
+                    val address = a.safeHref() ?: return@firstNotNullOfOrNull null
+                    val label = clean(a.text())
+                    if (a.closest(".video-item") == null && groupOf(address) == "演员" && label.endsWith("Movies >>>", true)) NavLink(label.substringBeforeLast(" Movies", label).trim(), address) else null
+                }
+            } else null
+            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured)
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {

@@ -51,3 +51,6 @@ The decoded URI dn is authoritative when usable. Only explicitly named filename 
 
 ## Compact source-style metadata rows
 The current public homepage text exposes size, S/L statistics, date and an optional row edition marker. Native rows now present those fields first, with filename only when explicitly known, and retain existing manual actions. Missing counts remain null, zero remains zero, and row edition markers are separate from filenames. Synthetic tests cover these cases. Exact live DOM edition selectors and on-device layout remain unverified.
+
+## Catalogue coverage improvements
+The homepage now renders an explicitly identified featured directory link and result count when present. Full-size cards expose their existing categorized links. Known query keys shared by compatible GET forms survive changing sort or other filters; separately placed HTML datalists are included. Coverage diagnostics list the seven semantic filter groups, including missing groups. This does not implement or validate JavaScript-only lookup endpoints. Synthetic tests cover the additional HTML structures.

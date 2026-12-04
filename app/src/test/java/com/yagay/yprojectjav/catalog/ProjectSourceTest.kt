@@ -165,6 +165,26 @@ class ProjectSourceTest {
         assertNull(item.peers)
         assertEquals("", item.variant)
     }
+    @Test fun separateFormsKeepOtherConfirmedQueryFields() {
+        val url = "https://projectjav.com/?updated=week&sort=recent&page=4"
+        val html = """<form action="/"><select name="sort"><option value="recent">Recent</option><option value="old">Old</option></select></form><form action="/"><select name="updated"><option value="week">Week</option></select></form><form action="/"><input name="lookup" list="external"/></form><datalist id="external"><option value="sample">Sample</option></datalist>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        val sort = p.sortControl()!!
+        val result = ProjectSource().apply(sort.first, mapOf("sort" to setOf("old")))
+        assertTrue(result.contains("updated=week"))
+        assertTrue(result.contains("sort=old"))
+        assertFalse(result.contains("page="))
+        assertEquals("sample", p.forms.flatMap { it.fields }.first { it.key == "lookup" }.options.single().value)
+    }
+
+    @Test fun extractsExplicitResultCountAndFeaturedNavigation() {
+        val url = "https://projectjav.com/"
+        val html = """<section><a href="/actress/example">Example Movies &gt;&gt;&gt;</a></section><span>10,000+ movies</span><div class="video-item"><a href="/movie/example-1">Example entry</a></div>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals("10,000+ movies", page.resultCount)
+        assertEquals("Example", page.featured?.label)
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

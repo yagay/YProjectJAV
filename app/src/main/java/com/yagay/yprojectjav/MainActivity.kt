@@ -125,6 +125,10 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     val header: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                     if (!detailOpen && !ranking) {
+                        page?.featured?.let { feature ->
+                            ListItem(headlineContent = { Text(feature.label) }, overlineContent = { Text("网站推荐") }, trailingContent = { Text("›") }, modifier = Modifier.clickable { vm.open(feature.url) })
+                            HorizontalDivider()
+                        }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(page?.heading.orEmpty().ifBlank { "作品目录" }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             TextButton(onClick = { vm.ranking() }) { Text("排行榜 ›") }
@@ -136,7 +140,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val sort = page?.sortControl()
                             val sortLabel = sort?.second?.let { field -> field.options.firstOrNull { it.value in field.selected }?.label }.orEmpty()
-                            OutlinedButton(onClick = { formIndex = 0; filterOpen = true }, enabled = forms.isNotEmpty()) { Text("筛选") }
+                            OutlinedButton(onClick = { if (forms.isEmpty()) coverageOpen = true else { formIndex = 0; filterOpen = true } }, enabled = page != null) { Text("筛选") }
                             OutlinedButton(onClick = { sortOpen = true }, enabled = sort != null, modifier = Modifier.weight(1f)) { Text(if (sortLabel.isBlank()) "排序" else "排序 · " + sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                         val confirmedTags = page?.popularTags.orEmpty()
@@ -176,7 +180,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                     if (page != null && !detailOpen) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("第 ${page.currentPage} 页 · 已加载 ${page.entries.size} 条", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            Text(listOfNotNull(page.resultCount.takeIf { it.isNotBlank() }, "第 ${page.currentPage} 页", "已加载 ${page.entries.size} 条").joinToString(" · "), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                             if (page.pages.isNotEmpty()) TextButton(onClick = { jumpText = page.currentPage.toString(); jumpOpen = true }) { Text("跳页") }
                         }
                     }
@@ -287,7 +291,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         AlertDialog(onDismissRequest = { historyOpen = false }, title = { Text("搜索历史") }, text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(state.searchHistory) { value -> ListItem(headlineContent = { Text(value) }, modifier = Modifier.clickable { query = value; historyOpen = false; tab = 0; vm.search(value) }) }; if (state.searchHistory.isEmpty()) item { Text("没有搜索历史") } } }, confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("关闭") } }, dismissButton = { TextButton(onClick = vm::clearSearchHistory) { Text("清除") } })
     }
     if (coverageOpen && page != null) {
-        AlertDialog(onDismissRequest = { coverageOpen = false }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。以下控件尚未映射，不能保证与网站完全一致。") }; items(page.unmapped) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { coverageOpen = false }) { Text("关闭") } })
+        AlertDialog(onDismissRequest = { coverageOpen = false }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。") }; items(FilterKind.entries.filter { it != FilterKind.OTHER }) { kind -> Text(kind.display + if (page.forms.any { form -> form.fields.any { it.kind() == kind } }) "：已识别静态字段" else "：未识别可提交字段") }; if (page.unmapped.isNotEmpty()) item { Text("未映射控件", style = MaterialTheme.typography.titleSmall) }; items(page.unmapped) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { coverageOpen = false }) { Text("关闭") } })
     }
     if (jumpOpen && page != null) {
         AlertDialog(onDismissRequest = { jumpOpen = false }, title = { Text("跳转页码") }, text = { Column { OutlinedTextField(jumpText, { jumpText = it.filter(Char::isDigit).take(6) }, label = { Text("页码") }, singleLine = true); page.lastPage?.let { Text("当前已发现页码上限：$it") } } }, confirmButton = { TextButton(onClick = { jumpText.toIntOrNull()?.let(vm::jump); jumpOpen = false }, enabled = jumpText.toIntOrNull()?.let { n -> page.pages.any { it.label.trim().toIntOrNull() == n } || n in 1..(page.lastPage ?: 0) } == true) { Text("跳转") } }, dismissButton = { TextButton(onClick = { jumpOpen = false }) { Text("取消") } })
@@ -310,7 +314,7 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     }
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1) }
+        items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
         if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) { OutlinedButton(onClick = next, enabled = !state.loading) { Text("加载下一页") } }
         if (footerPage != null && footerPage.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageStrip(footerPage, openPage) }
@@ -335,8 +339,9 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit, full: Boolean = true) {
+private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit, full: Boolean = true, navigate: ((String) -> Unit)? = null) {
     OutlinedCard(onClick = open) {
         if (full) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +355,12 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
             if (entry.summary.isNotBlank()) Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             val facts = entry.facts.filterNot { it == entry.summary }.distinct()
             (if (full) facts else facts.take(2)).forEach { Text(it, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+            if (full && navigate != null) {
+                val links = entry.related.filter { it.isDirectory() }.distinctBy { it.url }
+                if (links.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    links.forEach { link -> AssistChip(onClick = { navigate(link.url) }, label = { Text(link.label, style = MaterialTheme.typography.labelSmall) }) }
+                }
+            }
             if (!full) TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
             if (entry.magnets.isNotEmpty()) {
                 var showMagnets by rememberSaveable(entry.url) { mutableStateOf(full) }
