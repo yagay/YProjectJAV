@@ -276,6 +276,16 @@ class ProjectSourceTest {
         assertFalse(report.contains("private-"))
     }
 
+    @Test fun excludesContactFormFromCatalogueFilters() {
+        val url = "https://projectjav.com/"
+        val html = """<form method="get" action="/"><input type="search" name="searchTerm"></form>
+            <form method="get" action="/"><textarea name="message" required></textarea>
+            <input type="email" name="email"><input name="website"></form>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(listOf("searchTerm"), page.forms.flatMap { it.fields }.map { it.key })
+        assertFalse(page.forms.any { "message" in it.preserveKeys || "website" in it.preserveKeys })
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

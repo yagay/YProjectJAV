@@ -289,7 +289,16 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                         val id = input.attr("list")
                         if (id.isNotBlank() && copy.select("datalist").none { it.id() == id }) doc.getElementById(id)?.takeIf { it.tagName() == "datalist" }?.let { copy.appendChild(it.clone()) }
                     }
-                    parseForm(copy, url)
+                    // Feedback, contact and authentication forms are not catalogue navigation.
+                    // Exclude before collecting peer keys or merging panels, even for apparent GET forms.
+                    val controls = copy.select("input, textarea, select")
+                    val hasPrivateField = controls.any { control ->
+                        val type = control.attr("type").lowercase()
+                        val name = control.attr("name").lowercase()
+                        type in setOf("email", "password", "tel", "file") ||
+                            name in setOf("email", "password", "message", "feedback", "phone", "captcha", "csrf", "csrf_token")
+                    }
+                    if (hasPrivateField) null else parseForm(copy, url)
                 }.distinctBy { it.action to it.fields.map { f -> f.key } }.sortedByDescending { it.fields.size }
             val forms = rawForms.map { form ->
                 val action = form.action.toHttpUrl()
