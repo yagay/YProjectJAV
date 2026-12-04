@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -19,7 +20,7 @@ internal fun AppShell(tab:AppTab,title:String,showNavigation:Boolean,canBack:Boo
     onBack:()->Unit,onMenu:(Boolean)->Unit,onTab:(AppTab)->Unit,onHome:()->Unit,
     onRefresh:()->Unit,onCoverage:()->Unit,content:@Composable (PaddingValues)->Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val sideNavigation=showNavigation && maxWidth>=600.dp && maxHeight>=360.dp
+        val sideNavigation=useSideNavigation(showNavigation,maxWidth.value,maxHeight.value,LocalDensity.current.fontScale)
         val icons=listOf(Icons.Default.Home,Icons.Default.List,Icons.Default.Favorite,Icons.Default.Person)
         Scaffold(
             topBar={
@@ -45,17 +46,16 @@ internal fun AppShell(tab:AppTab,title:String,showNavigation:Boolean,canBack:Boo
                 }
             }
         ){ padding ->
-            if(sideNavigation){
-                Row(Modifier.fillMaxSize().padding(padding)){
-                    NavigationRail(windowInsets=WindowInsets(0,0,0,0)){
-                        AppTab.entries.forEachIndexed { index,destination ->
-                            NavigationRailItem(selected=tab==destination,onClick={onTab(destination)},
-                                icon={Icon(icons[index],contentDescription=null)},label={Text(destination.label)})
-                        }
+            // Keep the content at the same composition position when the rail changes.
+            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)){
+                if(sideNavigation)NavigationRail(windowInsets=WindowInsets(0,0,0,0)){
+                    AppTab.entries.forEachIndexed { index,destination ->
+                        NavigationRailItem(selected=tab==destination,onClick={onTab(destination)},
+                            icon={Icon(icons[index],contentDescription=null)},label={Text(destination.label)})
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight()){content(PaddingValues(0.dp))}
                 }
-            }else content(padding)
+                Box(Modifier.weight(1f).fillMaxHeight()){content(PaddingValues(0.dp))}
+            }
         }
     }
 }

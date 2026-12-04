@@ -12,3 +12,7 @@ internal fun backDestination(tab:AppTab,profile:ProfilePage,dialog:AppDialog,can
     canBack -> BackDestination.PAGE_BACK
     else -> BackDestination.NONE
 }
+
+/** Choose the rail only when there is enough room for its labels at the current font scale. */
+internal fun useSideNavigation(visible:Boolean,widthDp:Float,heightDp:Float,fontScale:Float):Boolean =
+    visible && widthDp >= 600f && heightDp >= 360f * fontScale.coerceAtLeast(1f)

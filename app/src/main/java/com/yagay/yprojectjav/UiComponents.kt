@@ -1,6 +1,9 @@
 package com.yagay.yprojectjav
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -31,7 +34,12 @@ internal fun StatusFeedback(message:String,error:Boolean=false,action:(()->Unit)
     Surface(modifier=Modifier.fillMaxWidth().padding(horizontal=CatalogueSpacing.page,vertical=4.dp),shape=MaterialTheme.shapes.medium,
         color=if(error)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor=if(error)MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-        Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+        if(LocalDensity.current.fontScale>=1.3f){
+            Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)){
+                Text(message,style=MaterialTheme.typography.bodySmall)
+                if(action!=null)TextButton(onClick=action,modifier=Modifier.align(Alignment.End)){Text("重试")}
+            }
+        }else Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(message,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
             if(action!=null)TextButton(onClick=action){Text("重试")}
         }
@@ -71,4 +79,16 @@ internal fun ConfirmClearDialog(title:String,message:String,onDismiss:()->Unit,o
     AlertDialog(onDismissRequest=onDismiss,title={Text(title)},text={Text(message)},
         confirmButton={TextButton(onClick=onConfirm){Text("清除")}},
         dismissButton={TextButton(onClick=onDismiss){Text("取消")}})
+}
+
+@Composable
+internal fun SettingsSwitchRow(title:String,checked:Boolean,onCheckedChange:(Boolean)->Unit,subtitle:String?=null,enabled:Boolean=true) {
+    val supporting: (@Composable ()->Unit)? = subtitle?.let { value -> @Composable { Text(value) } }
+    ListItem(
+        headlineContent={Text(title,color=if(enabled)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha=0.38f))},
+        supportingContent=supporting,
+        trailingContent={Switch(checked=checked,onCheckedChange=null,enabled=enabled)},
+        colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),
+        modifier=Modifier.fillMaxWidth().toggleable(value=checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange)
+    )
 }

@@ -21,9 +21,7 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
                         }
                     }
                 }
-                if(android.os.Build.VERSION.SDK_INT>=31)SettingsRow("动态取色","使用系统壁纸配色",trailing={
-                    Switch(checked=state.dynamicColors,onCheckedChange=vm::dynamicColors)
-                })
+                if(android.os.Build.VERSION.SDK_INT>=31)SettingsSwitchRow("动态取色",state.dynamicColors,vm::dynamicColors,"使用系统壁纸配色")
             }
         }
         item {
@@ -34,7 +32,7 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
                         (1..3).forEach { n -> FilterChip(selected=n==state.columns,onClick={vm.columns(n)},label={Text("${n}列")}) }
                     }
                 }
-                SettingsRow("自动加载下一页",trailing={Switch(checked=state.autoPage,onCheckedChange=vm::autoPage)})
+                SettingsSwitchRow("自动加载下一页",state.autoPage,vm::autoPage)
             }
         }
         item {
