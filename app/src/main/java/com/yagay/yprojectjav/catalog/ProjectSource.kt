@@ -287,7 +287,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     if (a.closest(".video-item") == null && groupOf(address) == "演员" && label.endsWith("Movies >>>", true)) NavLink(label.substringBeforeLast(" Movies", label).trim(), address) else null
                 }
             } else null
-            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured, linkFilters, diagnostics)
+            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured, linkFilters, diagnostics, SourceInspection.inspect(doc, url))
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {

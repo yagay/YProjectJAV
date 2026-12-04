@@ -266,6 +266,16 @@ class ProjectSourceTest {
         assertTrue(page.controlDiagnostics.any { it.label == "Actor" && it.reason.contains("动态来源未验证") })
     }
 
+    @Test fun structureReportDoesNotExportPrivateValuesOrScriptBodies() {
+        val url = "https://projectjav.com/?searchTerm=private-query"
+        val html = """<form action="/"><select name="sample" data-ajax-url="/api/lookup?token=private-token"><option value="private-option">private-label</option></select><input type="hidden" name="session" value="private-session"/></form><script>private-script</script><p>private-content</p>"""
+        val report = SourceInspection.inspect(Jsoup.parse(html, url), url)
+        assertTrue(report.contains("name=sample"))
+        assertTrue(report.contains("data-ajax-url"))
+        assertTrue(report.contains("options=1"))
+        assertFalse(report.contains("private-"))
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

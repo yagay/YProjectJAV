@@ -72,3 +72,6 @@ CatalogueTheme provides follow-system, light and dark modes saved in settings; s
 
 ## Source-driven filter navigation and diagnostics
 Observed same-listing links that change only one supported filter family can supplement static forms without invented query values. Ranking labels preserve the original source labels and pagination links are excluded from period navigation. Diagnostics distinguish unpopulated controls, non-GET forms and other unmapped controls. JavaScript-only lookup endpoints remain unverified; this is not full dynamic filter support.
+
+## Structural diagnostics export
+The diagnostics screen can save a local TXT containing bounded form/control identifiers, option counts, data-attribute names and coarse same-site route families. No option values, query values, page text, hidden inputs, inline script bodies, cookies or credentials are exported. This helps identify missing controls without assuming undocumented endpoints. Actual JavaScript-backed option retrieval is not implemented or verified by this report. Synthetic regression test checks exclusion of private values.
