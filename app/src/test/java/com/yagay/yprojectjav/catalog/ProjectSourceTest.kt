@@ -333,6 +333,19 @@ class ProjectSourceTest {
         assertEquals(0, form.changedFields(initial))
     }
 
+    @Test fun explicitFormOwnershipDoesNotLeakControlsAcrossForms() {
+        val url = "https://projectjav.com/"
+        val html = """<form id="first" action="/"><input name="searchTerm">
+            <input name="lookup" form="second"><input name="orphan" form="missing">
+            <input name="unowned" form=""></form>
+            <form id="second" action="/browse"><select name="sort"><option value="recent">Recent</option></select></form>
+            <fieldset disabled><input name="disabledExternal" form="second"></fieldset>
+            <input name="external" form="second">"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(setOf("searchTerm"), page.forms.single { it.action == url }.fields.map { it.key }.toSet())
+        assertEquals(setOf("lookup", "sort", "external"), page.forms.single { it.action.endsWith("/browse") }.fields.map { it.key }.toSet())
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

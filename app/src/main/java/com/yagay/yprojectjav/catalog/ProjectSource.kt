@@ -294,7 +294,17 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             val rawForms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
                 .mapNotNull { element ->
                     val copy = element.clone()
-                    if (element.id().isNotBlank()) doc.select("[form]").filter { it.attr("form") == element.id() && it.closest("form") != element }.forEach { copy.appendChild(it.clone()) }
+                    val formId = element.id()
+                    // Explicit HTML form ownership overrides an ancestor form.
+                    copy.select("input[form], select[form], textarea[form]").filter { control ->
+                        formId.isBlank() || control.attr("form") != formId
+                    }.forEach { it.remove() }
+                    if (formId.isNotBlank()) {
+                        doc.select("input[form], select[form], textarea[form]").filter { control ->
+                            control.attr("form") == formId && control.closest("form") != element &&
+                                !control.hasAttr("disabled") && control.closest("fieldset[disabled]") == null
+                        }.forEach { copy.appendChild(it.clone()) }
+                    }
                     copy.select("input[list]").forEach { input ->
                         val id = input.attr("list")
                         if (id.isNotBlank() && copy.select("datalist").none { it.id() == id }) doc.getElementById(id)?.takeIf { it.tagName() == "datalist" }?.let { copy.appendChild(it.clone()) }
