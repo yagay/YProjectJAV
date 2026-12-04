@@ -14,7 +14,7 @@ class WorkMagnetPolicyTest{
     private val live=Y115MirrorState(snapshot=Y115Snapshot("v",mapOf(hash to Y115Resource("temp",now)),now),live=true)
 
     @Test fun anyMatchingMagnetMarksWholeWork(){
-        val item=entry.copy(magnets=listOf(MagnetItem("magnet:?xt=urn:btih:"+other,"urn:btih:"+other),MagnetItem("magnet:?xt=urn:btih:"+hash,"urn:btih:"+hash)))
+        val item=entry.copy(magnets=listOf(MagnetItem("magnet:?xt=urn:btih:"+other,"urn:btih:"+other,""),MagnetItem("magnet:?xt=urn:btih:"+hash,"urn:btih:"+hash,"")))
         assertTrue(WorkMagnetPolicy.isOwned(item,emptyMap(),live,now))
         assertFalse(WorkMagnetPolicy.isOwned(entry,emptyMap(),live,now))
     }
