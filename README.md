@@ -66,3 +66,6 @@ Directory entries are restricted to recognized catalogue categories, deduplicate
 
 ## Request lifecycle and paging performance
 HTTP requests use cancellation-aware OkHttp callbacks, respect the existing HTTP cache policy, and detect redirect loops while preserving the same-origin checks and body limit. Duplicate in-flight navigation is ignored, explicit refresh still forces network validation, and cross-listing redirects during pagination are rejected. Duplicate-only pages pause automatic pagination; manual continuation stays available. Appending displays loading at the list footer. No new site endpoints or automatic retry loops are introduced. Runtime cancellation and performance still require device validation.
+
+## Shared visual components
+CatalogueTheme provides follow-system, light and dark modes saved in settings; system bar icon appearance follows the selected mode. CatalogueSpacing centralizes common padding. CatalogueImage shares aspect ratio, Coil request/crossfade, neutral loading and error states. Metadata actions fit alongside the row on wide layouts and wrap below at smaller widths. Filter sheets respect keyboard and navigation insets. Device-level rendering and performance have not yet been verified.

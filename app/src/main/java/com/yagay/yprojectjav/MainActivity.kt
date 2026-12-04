@@ -9,6 +9,7 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,13 +40,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.yagay.yprojectjav.catalog.*
 
 class MainActivity : ComponentActivity() {
@@ -53,8 +52,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val dark = androidx.compose.foundation.isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) { BrowseApp() }
+            val vm: CatalogViewModel = viewModel()
+            val state by vm.state.collectAsStateWithLifecycle()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = when (state.themeMode) { 1 -> false; 2 -> true; else -> systemDark }
+            SideEffect {
+                val bar = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+            }
+            CatalogueTheme(dark) { BrowseApp(vm) }
         }
     }
 }
@@ -200,7 +206,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         key(detail.url) {
                             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item {
-                                    if (detail.image.isNotBlank()) AsyncImage(model = detail.image, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(1.45f), contentScale = ContentScale.Fit)
+                                    CatalogueImage(detail.image, detail.title)
                                     Text(detail.title, style = MaterialTheme.typography.titleLarge)
                                     FilledTonalButton(onClick = { vm.toggle(detail) }) { Text(if (state.favorites.any { it.url == detail.url }) "已收藏" else "收藏") }
                                 }
@@ -271,6 +277,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                     2 -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
                         item { Text("显示", style = MaterialTheme.typography.titleMedium) }
+                        item { Text("主题", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
+                        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("跟随系统", "浅色", "深色").forEachIndexed { mode, label -> FilterChip(selected = state.themeMode == mode, onClick = { vm.themeMode(mode) }, label = { Text(label) }) } } }
+                        item { Text("列表列数", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
                         item { Row { (1..3).forEach { n -> FilterChip(selected = n == state.columns, onClick = { vm.columns(n) }, label = { Text("${n}列") }, modifier = Modifier.padding(end = 8.dp)) } } }
                         item { ListItem(headlineContent = { Text("自动加载下一页") }, trailingContent = { Switch(checked = state.autoPage, onCheckedChange = vm::autoPage) }) }
                         item { HorizontalDivider(); Text("存储", style = MaterialTheme.typography.titleMedium); TextButton(onClick = vm::clearCache) { Text("清除网络缓存") }; TextButton(onClick = vm::clearDirectory) { Text("清除已发现分类") } }
@@ -323,7 +332,7 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage, state.autoAppendBlocked) {
         if (state.autoPage && !state.autoAppendBlocked && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
-    LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(CatalogueSpacing.page), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.card), horizontalArrangement = Arrangement.spacedBy(CatalogueSpacing.card)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
@@ -356,15 +365,15 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit, full: Boolean = true, navigate: ((String) -> Unit)? = null) {
-    OutlinedCard(onClick = open) {
+    OutlinedCard(onClick = open, shape = MaterialTheme.shapes.medium, colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         if (full) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = toggle) { Icon(Icons.Default.Favorite, contentDescription = if (favorite) "取消收藏" else "收藏", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
             }
         }
-        if (entry.image.isNotBlank()) AsyncImage(model = entry.image, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(1.45f), contentScale = ContentScale.Fit)
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CatalogueImage(entry.image, entry.title)
+        Column(Modifier.padding(if (full) CatalogueSpacing.page else CatalogueSpacing.compact), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.compactGap)) {
             if (!full) Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (entry.summary.isNotBlank()) Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             val facts = entry.facts.filterNot { it == entry.summary }.distinct()
@@ -391,7 +400,9 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        FlowRow(
+        val metadata: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth()) {
+            FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -403,7 +414,10 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
             if (magnet.variant.isNotBlank()) Text(magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
         if (magnet.name.isNotBlank()) Text(magnet.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            }
+        }
+        val actions: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
@@ -419,6 +433,20 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
                 }
             }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("打开") }
         }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 340.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { metadata() }
+                    actions()
+                }
+            } else {
+                Column {
+                    metadata()
+                    Box(Modifier.align(Alignment.End)) { actions() }
+                }
+            }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
@@ -432,8 +460,8 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
     var expanded by remember(form) { mutableStateOf("") }
     var optionQuery by remember(expanded) { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(16.dp)) {
-            Text("高级筛选", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = CatalogueSpacing.dialog).navigationBarsPadding().imePadding()) {
+            Text("高级筛选", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = CatalogueSpacing.compact))
             if (forms.size > 1) {
                 var show by remember { mutableStateOf(false) }
                 Box { TextButton(onClick = { show = true }) { Text(form.label.ifBlank { "筛选组 ${index + 1}" }, maxLines = 1, overflow = TextOverflow.Ellipsis) }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
