@@ -6,15 +6,9 @@ import org.json.JSONObject
 
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
-    fun read(key: String): List<Entry> = runCatching {
-        val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
-        List(array.length()) { index ->
-            val item = array.getJSONObject(index)
-            val facts = item.optJSONArray("facts") ?: JSONArray()
-            val related = item.optJSONArray("related") ?: JSONArray()
-            Entry(item.getString("url"), item.getString("title"), item.optString("image"), item.optString("summary"), List(facts.length()) { facts.getString(it) }, List(related.length()) { i -> related.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.filter { ProjectSource.isAllowed(it.url) })
-        }.filter { ProjectSource.isAllowed(it.url) }
-    }.getOrDefault(emptyList())
+    fun read(key: String): List<Entry> = StoredRecords.entries(raw(key))
+
+    private fun raw(key: String): String = runCatching { prefs.getString(key, "[]") ?: "[]" }.getOrDefault("[]")
 
     fun save(key: String, entries: List<Entry>) {
         val array = JSONArray()
@@ -24,13 +18,10 @@ class Store(context: Context) {
         prefs.edit().putString(key, array.toString()).apply()
     }
 
-    fun searchHistory(): List<String> = runCatching { val a = JSONArray(prefs.getString("searchHistory", "[]") ?: "[]"); List(a.length()) { a.getString(it) } }.getOrDefault(emptyList())
+    fun searchHistory(): List<String> = StoredRecords.strings(raw("searchHistory"), 30)
     fun saveSearchHistory(items: List<String>) { prefs.edit().putString("searchHistory", JSONArray(items.distinct().take(30)).toString()).apply() }
 
-    fun directory(): List<NavLink> = runCatching {
-        val a = JSONArray(prefs.getString("directory", "[]") ?: "[]")
-        List(a.length()) { i -> a.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.let(::directoryLinks)
-    }.getOrDefault(emptyList())
+    fun directory(): List<NavLink> = StoredRecords.directory(raw("directory"))
     fun saveDirectory(items: List<NavLink>) {
         prefs.edit().putString("directory", JSONArray(directoryLinks(items).take(3000).map { JSONObject().put("label", it.label).put("url", it.url) }).toString()).apply()
     }
