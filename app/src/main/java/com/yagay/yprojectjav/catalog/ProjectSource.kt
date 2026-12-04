@@ -2,6 +2,12 @@ package com.yagay.yprojectjav.catalog
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.ensureActive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -52,27 +58,54 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
 
     override suspend fun load(url: String): CatalogPage = loadPage(url, false)
 
+    private data class HtmlReply(val code: Int, val location: String?, val html: String?)
+
+    private suspend fun requestHtml(request: Request): HtmlReply = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWith(Result.failure(e))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (it.code in 300..399) HtmlReply(it.code, it.header("Location"), null)
+                        else {
+                            check(it.isSuccessful) { "HTTP ${it.code}; retry later" }
+                            val body = it.body ?: error("Empty response")
+                            val stream = body.source()
+                            stream.request(8L * 1024 * 1024 + 1)
+                            check(stream.buffer.size <= 8L * 1024 * 1024) { "Response exceeds 8 MB" }
+                            HtmlReply(it.code, null, stream.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
+                        }
+                    }
+                }
+                continuation.resumeWith(result)
+            }
+        })
+    }
+
     suspend fun loadPage(url: String, refresh: Boolean): CatalogPage = withContext(Dispatchers.IO) {
         require(isAllowed(url)) { "Unsupported address" }
         var current = url
+        val seen = mutableSetOf<String>()
         repeat(5) {
+            ensureActive()
+            check(seen.add(current)) { "Redirect loop" }
             val request = Request.Builder().url(current).header("Accept", "text/html,application/xhtml+xml").apply { if (refresh) cacheControl(CacheControl.FORCE_NETWORK) }.build()
-            client.newCall(request).execute().use { response ->
-                if (response.code in 300..399) {
-                    val redirect = current.toHttpUrl().resolve(response.header("Location") ?: error("Missing redirect"))
-                        ?.toString() ?: error("Invalid redirect")
-                    require(isAllowed(redirect)) { "External redirect blocked" }
-                    current = redirect
-                } else {
-                    check(response.isSuccessful) { "HTTP ${response.code}; retry later" }
-                    val body = response.body ?: error("Empty response")
-                    val source = body.source()
-                    source.request(8L * 1024 * 1024 + 1)
-                    check(source.buffer.size <= 8L * 1024 * 1024) { "Response exceeds 8 MB" }
-                    val doc = Jsoup.parse(source.readUtf8(), current)
-                    check(!doc.title().contains("Just a moment", true)) { "Website challenge; no bypass attempted" }
-                    return@withContext parse(doc, current)
-                }
+            val reply = requestHtml(request)
+            ensureActive()
+            if (reply.code in 300..399) {
+                val redirect = current.toHttpUrl().resolve(reply.location ?: error("Missing redirect"))?.toString() ?: error("Invalid redirect")
+                require(isAllowed(redirect)) { "External redirect blocked" }
+                current = redirect
+            } else {
+                val doc = Jsoup.parse(reply.html ?: error("Empty response"), current)
+                check(!doc.title().contains("Just a moment", true)) { "Website challenge; no bypass attempted" }
+                ensureActive()
+                return@withContext parse(doc, current)
             }
         }
         error("Too many redirects")

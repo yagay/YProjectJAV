@@ -116,3 +116,11 @@ fun Entry.withFallbackMetadata(previous: Entry?): Entry {
         related = directoryLinks(related + previous.related)
     )
 }
+
+fun hasNewCatalogueItems(previous: CatalogPage, next: CatalogPage): Boolean {
+    val entries = previous.entries.map { it.url }.toHashSet()
+    if (next.entries.any { it.url !in entries }) return true
+    if (previous.entries.isNotEmpty() || next.entries.isNotEmpty()) return false
+    val links = directoryLinks(previous.navigation).map { it.url }.toHashSet()
+    return directoryLinks(next.navigation).any { it.url !in links }
+}

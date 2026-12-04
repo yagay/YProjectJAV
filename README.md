@@ -63,3 +63,6 @@ Compatible GET forms are grouped into one native filter panel only when actions,
 
 ## Directory and detail consistency
 Directory entries are restricted to recognized catalogue categories, deduplicated by host/path/query, and updated from existing page metadata. Local directory results are sorted by label and searchable by multiple terms. Explicit detail fields use aligned label/value rows. Dedicated detail content is preferred and unrelated card descriptions are excluded; missing metadata can fall back to the already loaded record for the same URL. Synthetic tests verify these cases. This does not establish complete live site coverage or dynamic endpoints.
+
+## Request lifecycle and paging performance
+HTTP requests use cancellation-aware OkHttp callbacks, respect the existing HTTP cache policy, and detect redirect loops while preserving the same-origin checks and body limit. Duplicate in-flight navigation is ignored, explicit refresh still forces network validation, and cross-listing redirects during pagination are rejected. Duplicate-only pages pause automatic pagination; manual continuation stays available. Appending displays loading at the list footer. No new site endpoints or automatic retry loops are introduced. Runtime cancellation and performance still require device validation.

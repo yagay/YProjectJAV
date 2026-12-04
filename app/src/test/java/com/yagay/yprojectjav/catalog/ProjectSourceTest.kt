@@ -243,6 +243,13 @@ class ProjectSourceTest {
         val page = ProjectSource.parse(Jsoup.parse(html, url), url)
         assertEquals("Own summary", page.description)
     }
+    @Test fun identifiesDuplicateOnlyPagination() {
+        val base = "https://projectjav.com/"
+        val first = ProjectSource.parse(Jsoup.parse("""<div class="video-item"><a href="/movie/example-1">Example one</a></div>""", base), base)
+        val next = first.copy(url = base + "?page=2")
+        assertFalse(hasNewCatalogueItems(first, next))
+        assertTrue(hasNewCatalogueItems(first, next.copy(entries = next.entries + Entry(base + "movie/example-2", "Example two"))))
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

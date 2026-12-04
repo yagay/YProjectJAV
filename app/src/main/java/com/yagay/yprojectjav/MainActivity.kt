@@ -191,7 +191,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     if (page != null && !detailOpen && page.pages.isNotEmpty()) PageStrip(page, { vm.open(it) })
                         }
                     }
-                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (state.loading && !state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
                     }
@@ -320,14 +320,17 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
     val headerCount = if (header == null) 0 else 1
     val nearEnd by remember(entries.size, grid, headerCount) { derivedStateOf { entries.isNotEmpty() && grid.layoutInfo.visibleItemsInfo.any { it.index >= headerCount && it.index >= (entries.size + headerCount - 3).coerceAtLeast(headerCount) } } }
-    LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage) {
-        if (state.autoPage && nearEnd && hasNext && !state.loading && state.error == null) next()
+    LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage, state.autoAppendBlocked) {
+        if (state.autoPage && !state.autoAppendBlocked && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
-        if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) { OutlinedButton(onClick = next, enabled = !state.loading) { Text("加载下一页") } }
+        if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else OutlinedButton(onClick = next, enabled = !state.loading) { Text(if (state.autoAppendBlocked) "继续加载下一页" else "加载下一页") }
+        }
         if (footerPage != null && footerPage.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageStrip(footerPage, openPage) }
     }
 }
