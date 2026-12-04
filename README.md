@@ -57,3 +57,6 @@ The homepage now renders an explicitly identified featured directory link and re
 
 ## Navigation and metadata isolation
 Pagination now accepts only source links for the same catalogue path and filter query, handles page/p/pageNumber, and enables jumps only when a usable source page link exists. Search text follows the current route. Appended pages preserve result headers. Detail metadata and category links exclude unrelated recommendation cards; synthetic tests cover these regressions. Live JavaScript-only filters remain unverified.
+
+## Filter panel refinement
+Compatible GET forms are grouped into one native filter panel only when actions, context and hidden fields match and shared fields agree. Conflicting forms remain independent. Option search matches multiple terms across labels, groups and values; controls show selection counts and per-field reset. Disabled controls no longer remove enabled controls with the same name. Numeric inputs use a numeric keyboard. JavaScript-only dynamic endpoints remain unverified; no new endpoints were invented.

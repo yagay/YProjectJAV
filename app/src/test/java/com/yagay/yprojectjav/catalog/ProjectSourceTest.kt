@@ -204,6 +204,27 @@ class ProjectSourceTest {
         assertFalse(page.detail!!.facts.contains("Publisher: Other publisher"))
         assertTrue(page.detail!!.related.isEmpty())
     }
+    @Test fun mergesOnlyCompatibleFilterPanels() {
+        val url = "https://projectjav.com/"
+        val html = """<form action="/"><input name="searchTerm"/></form><form action="/"><select name="sort"><option value="recent">Recent</option></select></form><form action="/"><input type="hidden" name="mode" value="separate"/><input name="lookup"/></form>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(2, page.filterPanels().size)
+        assertTrue(page.filterPanels().any { it.fields.map(Filter::key).toSet() == setOf("searchTerm", "sort") })
+    }
+
+    @Test fun disabledDuplicateDoesNotRemoveEnabledField() {
+        val url = "https://projectjav.com/"
+        val html = """<form><fieldset disabled><input name="lookup" value="wrong"/></fieldset><input name="lookup" value="correct"/><select name="sort"><option disabled selected value="wrong">Wrong</option><option value="recent">Recent</option></select></form>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(setOf("correct"), page.forms.single().fields.first { it.key == "lookup" }.selected)
+        assertEquals(setOf("recent"), page.forms.single().fields.first { it.key == "sort" }.selected)
+    }
+
+    @Test fun optionSearchMatchesMultipleTerms() {
+        val field = Filter("sample", "Sample", listOf(Option("Example item", "a", "Group one"), Option("Example item", "b", "Group two")), true)
+        assertEquals(listOf("b"), field.matchingOptions("example two").map(Option::value))
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

@@ -79,7 +79,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var popularExpanded by rememberSaveable { mutableStateOf(true) }
     val ranking = page?.isRanking() == true
     val detailOpen = page?.detail != null
-    val forms = page?.orderedForms().orEmpty()
+    val forms = remember(page?.forms) { page?.filterPanels().orEmpty() }
     LaunchedEffect(state.browseRoot) {
         val address = runCatching { java.net.URI(state.browseRoot) }.getOrNull()
         query = address?.rawQuery?.split("&")?.firstOrNull { it.substringBefore("=") == "searchTerm" }?.substringAfter("=", "")?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
@@ -158,7 +158,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             }
                         }
                         if (page != null) {
-                            val selected = forms.flatMap { it.fields }.distinctBy { it.key }.filter { f -> f.selected != f.defaults && f.selected.any { it.isNotBlank() } && f.kind() != FilterKind.SORT }
+                            val selected = forms.flatMap { it.fields }.distinctBy { it.key }.filter { f -> f.active() && f.kind() != FilterKind.SORT }
                             if (selected.isNotEmpty()) {
                                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(selected) { field ->
@@ -426,7 +426,7 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
             Text("高级筛选", style = MaterialTheme.typography.titleLarge)
             if (forms.size > 1) {
                 var show by remember { mutableStateOf(false) }
-                Box { TextButton(onClick = { show = true }) { Text(if (index == 0) "主要筛选" else "其他筛选 ${index + 1}") }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
+                Box { TextButton(onClick = { show = true }) { Text(form.label.ifBlank { "筛选组 ${index + 1}" }, maxLines = 1, overflow = TextOverflow.Ellipsis) }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
             }
             if (unmapped.isNotEmpty()) Text("部分网页选项暂未接入（${unmapped.size}）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.weight(1f)) {
@@ -434,17 +434,23 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
                     val selected = values[field.key].orEmpty()
                     item(key = "field:" + field.key) {
                         if (field.text) {
-                            OutlinedTextField(selected.firstOrNull().orEmpty(), { update(field.key, setOf(it)) }, label = { Text(field.displayLabel()) }, placeholder = { Text(field.placeholder) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                            OutlinedTextField(selected.firstOrNull().orEmpty(), { update(field.key, setOf(it)) }, label = { Text(field.displayLabel()) }, placeholder = { Text(field.placeholder) }, keyboardOptions = KeyboardOptions(keyboardType = if (field.inputType == "number" || field.inputType == "range") androidx.compose.ui.text.input.KeyboardType.Decimal else androidx.compose.ui.text.input.KeyboardType.Text), singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                             if (field.options.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(field.options.filter { it.label.contains(selected.firstOrNull().orEmpty(), true) || it.value == selected.firstOrNull() }.take(50)) { option -> AssistChip(onClick = { update(field.key, setOf(option.value)) }, label = { Text(option.label) }) }
                             }
                         } else {
                             ListItem(headlineContent = { Text(field.displayLabel()) }, supportingContent = { Text(field.options.filter { it.value in selected }.joinToString(", ") { it.label }.ifBlank { "默认" }, maxLines = 2, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.clickable { expanded = if (expanded == field.key) "" else field.key })
-                            if (expanded == field.key && field.options.size > 10) OutlinedTextField(optionQuery, { optionQuery = it }, label = { Text("搜索选项") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            if (expanded == field.key) {
+                                if (field.options.size > 10) OutlinedTextField(optionQuery, { optionQuery = it }, label = { Text("搜索选项") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("已选 ${selected.count { it.isNotBlank() }} 项 · ${field.matchingOptions(optionQuery).size} 个选项", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                                    TextButton(onClick = { update(field.key, field.defaults) }) { Text("重置") }
+                                }
+                            }
                         }
                     }
                     if (expanded == field.key && !field.text) {
-                        val matches = field.options.filter { it.label.contains(optionQuery, true) || it.group.contains(optionQuery, true) }
+                        val matches = field.matchingOptions(optionQuery)
                         matches.groupBy { it.group }.forEach { (group, options) ->
                             if (group.isNotBlank()) item { Text(group, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 6.dp)) }
                             items(options) { option ->

@@ -39,6 +39,29 @@ fun CatalogPage.sortControl(): Pair<FilterForm, Filter>? =
     forms.firstNotNullOfOrNull { form -> form.fields.firstOrNull { it.kind() == FilterKind.SORT && !it.text && !it.multiple && it.options.isNotEmpty() }?.let { form to it } }
 fun CatalogPage.orderedForms(): List<FilterForm> =
     forms.sortedByDescending { form -> form.fields.map { it.kind() }.filter { it != FilterKind.OTHER && it != FilterKind.SEARCH }.distinct().size }
+
+/** Merge only forms whose GET actions, context, and hidden controls agree. */
+fun CatalogPage.filterPanels(): List<FilterForm> {
+    val panels = mutableListOf<FilterForm>()
+    orderedForms().forEach { form ->
+        val index = panels.indexOfFirst { other ->
+            other.action == form.action && other.contextUrl == form.contextUrl &&
+                other.hidden == form.hidden && other.fields.none { field ->
+                    form.fields.any { it.key == field.key && it != field }
+                }
+        }
+        if (index == -1) panels += form else {
+            val old = panels[index]
+            panels[index] = old.copy(fields = (old.fields + form.fields).distinctBy { it.key }, preserveKeys = old.preserveKeys + form.preserveKeys)
+        }
+    }
+    return panels
+}
+fun Filter.matchingOptions(query: String): List<Option> {
+    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return options.filter { option -> terms.all { term -> option.label.contains(term, true) || option.group.contains(term, true) || option.value.contains(term, true) } }
+}
+fun Filter.active(): Boolean = selected != defaults && selected.any { it.isNotBlank() }
 fun NavLink.isDirectory(): Boolean = ProjectSource.groupOf(url) in setOf("演员", "制作商", "标签与分类")
 fun CatalogPage.isRanking(): Boolean = ProjectSource.groupOf(url) == "排行榜"
 

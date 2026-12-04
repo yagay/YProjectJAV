@@ -251,21 +251,21 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 return clean(explicit?.takeIf { it.isNotBlank() } ?: e.attr("aria-label").ifEmpty { e.attr("placeholder").ifEmpty { e.attr("name") } })
             }
             val fields = mutableListOf<Filter>()
-            root.select("select[name]:not([disabled])").forEach { select ->
+            root.select("select[name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.forEach { select ->
                 val options = select.select("option:not([disabled])").filter { it.closest("optgroup[disabled]") == null }.map { Option(clean(it.text()), if (it.hasAttr("value")) it.attr("value") else it.text(), it.closest("optgroup")?.attr("label").orEmpty()) }
-                val chosen = select.select("option[selected]").map { if (it.hasAttr("value")) it.attr("value") else it.text() }.toSet()
+                val chosen = select.select("option[selected]:not([disabled])").filter { it.closest("optgroup[disabled]") == null }.map { if (it.hasAttr("value")) it.attr("value") else it.text() }.toSet()
                 val multiple = select.hasAttr("multiple")
                 val defaults = chosen.ifEmpty { if (multiple) emptySet() else options.firstOrNull()?.let { setOf(it.value) }.orEmpty() }
                 val current = url.toHttpUrl().queryParameterValues(select.attr("name")).filterNotNull().filter { v -> options.any { it.value == v } }.toSet()
                 if (options.isNotEmpty()) fields += Filter(select.attr("name"), label(select), options, multiple, current.ifEmpty { defaults }, defaults = if (multiple) emptySet() else options.firstOrNull()?.let { setOf(it.value) }.orEmpty())
             }
-            root.select("input[name]:not([disabled])").filter { it.attr("type").lowercase() in setOf("", "text", "search", "number", "date", "month", "range") }
+            root.select("input[name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.filter { it.attr("type").lowercase() in setOf("", "text", "search", "number", "date", "month", "range") }
                 .forEach { input ->
                     val kind = input.attr("type").ifBlank { "text" }
                     val options = root.select("datalist").firstOrNull { it.id().isNotBlank() && it.id() == input.attr("list") }?.select("option")?.map { Option(it.attr("label").ifBlank { it.text().ifBlank { it.attr("value") } }, it.attr("value")) }.orEmpty()
                     fields += Filter(input.attr("name"), label(input), options, false, setOf(url.toHttpUrl().queryParameter(input.attr("name")) ?: input.attr("value")), true, emptySet(), kind, input.attr("placeholder"))
                 }
-            root.select("input[name]:not([disabled])").filter { it.attr("type").lowercase() in setOf("checkbox", "radio") }
+            root.select("input[name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.filter { it.attr("type").lowercase() in setOf("checkbox", "radio") }
                 .groupBy { it.attr("name") }.forEach { (key, elements) ->
                     fun value(e: Element) = if (e.hasAttr("value")) e.attr("value") else "on"
                     val options = elements.map { Option(label(it), value(it)) }
@@ -275,9 +275,8 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 }
             val hidden = root.select("input[type=hidden][name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.associate { it.attr("name") to it.attr("value") }
                 .filterKeys { !it.contains("token", true) && !it.contains("csrf", true) }
-            root.select("textarea[name]:not([disabled])").forEach { field -> fields += Filter(field.attr("name"), label(field), emptyList(), false, setOf(url.toHttpUrl().queryParameter(field.attr("name")) ?: field.text()), true, emptySet()) }
-            val disabledNames = root.select("fieldset[disabled] [name]").map { it.attr("name") }.toSet()
-            val unique = fields.filterNot { it.key in disabledNames }.distinctBy { it.key }
+            root.select("textarea[name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.forEach { field -> fields += Filter(field.attr("name"), label(field), emptyList(), false, setOf(url.toHttpUrl().queryParameter(field.attr("name")) ?: field.text()), true, emptySet()) }
+            val unique = fields.distinctBy { it.key }
             return if (unique.isEmpty()) null else FilterForm(action, unique, hidden, root.attr("aria-label").ifBlank { root.id() }.ifBlank { unique.joinToString(" / ") { it.label }.take(100) }, contextUrl = url)
         }
     }
