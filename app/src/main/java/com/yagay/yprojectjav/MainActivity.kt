@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val mirror by vm.y115.collectAsStateWithLifecycle()
+            val workHashes by vm.workMagnetHashes.collectAsStateWithLifecycle()
             val appearance by remember(vm) {
                 vm.state.map { it.themeMode to it.dynamicColors }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(initialValue = vm.state.value.let { it.themeMode to it.dynamicColors })
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
             }
             CatalogueTheme(dark, dynamicColors) {
-                CompositionLocalProvider(LocalY115Mirror provides mirror) { BrowseApp(vm) }
+                CompositionLocalProvider(LocalY115Mirror provides mirror,LocalWorkMagnetHashes provides workHashes) { BrowseApp(vm) }
             }
         }
     }

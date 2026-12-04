@@ -181,7 +181,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         key(detail.url) {
                             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item {
-                                    CatalogueImage(detail.image, detail.title)
+                                    WorkCover(detail)
                                     Text(detail.title, style = MaterialTheme.typography.titleLarge)
                                     FilledTonalButton(onClick = { vm.toggle(detail) }) { Text(if (state.favorites.any { it.url == detail.url }) "已收藏" else "收藏") }
                                 }
@@ -308,6 +308,25 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
     }
 }
 
+/** Shared cover for grid, detail, history, favorites and related entries. */
+@Composable
+private fun WorkCover(entry:Entry){
+    val mirror=LocalY115Mirror.current
+    val known=LocalWorkMagnetHashes.current
+    val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
+    Box(Modifier.fillMaxWidth()){
+        CatalogueImage(entry.image,entry.title)
+        if(owned)Surface(
+            modifier=Modifier.align(Alignment.TopStart).padding(6.dp),
+            color=androidx.compose.ui.graphics.Color(0xFF22683D),
+            contentColor=androidx.compose.ui.graphics.Color.White,
+            shape=MaterialTheme.shapes.small
+        ){
+            Text("115 已有",Modifier.padding(horizontal=7.dp,vertical=3.dp),style=MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle: () -> Unit, full: Boolean = true, navigate: ((String) -> Unit)? = null) {
@@ -318,7 +337,7 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
                 IconButton(onClick = toggle) { Icon(Icons.Default.Favorite, contentDescription = if (favorite) "取消收藏" else "收藏", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
             }
         }
-        CatalogueImage(entry.image, entry.title)
+        WorkCover(entry)
         Column(Modifier.padding(if (full) CatalogueSpacing.page else CatalogueSpacing.compact), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.compactGap)) {
             if (!full) Text(entry.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (entry.summary.isNotBlank()) Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)

@@ -18,6 +18,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
     private val mirror = Y115Mirror(app)
+    private val workMagnetIndex=WorkMagnetIndex(app)
+    val workMagnetHashes=workMagnetIndex.hashes
     private val _y115 = MutableStateFlow(mirror.initial())
     val y115 = _y115.asStateFlow()
     private var mirrorJob: Job? = null
@@ -64,6 +66,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrDefault(false)
         updateConnection()
         mirrorObserverRegistered = runCatching { app.contentResolver.registerContentObserver(Y115Mirror.URI, false, mirrorObserver); true }.getOrDefault(false)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.load()}
         open(source.home, remember = false)
     }
     override fun onCleared() {
@@ -212,6 +215,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     loaded.copy(magnets = merged).withFallbackMetadata(old?.entries?.firstOrNull { it.url == loaded.url } ?: _state.value.favorites.firstOrNull { it.url == loaded.url })
                 }
                 if (detail != null) result = result.copy(detail = detail)
+                // Keep associations discovered on listing cards and detail pages, including unowned hashes.
+                val observedEntries=result.entries+listOfNotNull(detail)
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
