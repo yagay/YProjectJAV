@@ -51,7 +51,9 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         form.hidden.filterKeys { !privateParameter(it) }.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         form.fields.filterNot { privateParameter(it.key) }.forEach { field ->
             val values = selected[field.key] ?: field.selected
-            val safe = if (field.text) values.take(1) else values.filter { value -> field.options.any { it.value == value } }
+            val safe = if (field.text) {
+                values.take(1).filter { field.inputType != "date" || parseDateField(it) != null }
+            } else values.filter { value -> field.options.any { it.value == value } }
             (if (field.multiple) safe else safe.take(1)).filter { it.isNotEmpty() || (!field.text && field.options.any { option -> option.value.isEmpty() }) }
                 .forEach { builder.addQueryParameter(field.key, it) }
         }

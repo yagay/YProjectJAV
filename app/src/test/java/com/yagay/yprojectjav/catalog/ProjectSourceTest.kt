@@ -311,6 +311,28 @@ class ProjectSourceTest {
         assertFalse(page.forms.any { "message" in it.preserveKeys || "website" in it.preserveKeys })
     }
 
+    @Test fun namedDateFieldRejectsInvalidCalendarDates() {
+        val form = FilterForm("https://projectjav.com/", listOf(Filter("date", "Date", emptyList(), false, text = true, inputType = "date")), emptyMap())
+        val source = ProjectSource()
+        assertTrue(source.apply(form, mapOf("date" to setOf("2024-02-29"))).contains("date=2024-02-29"))
+        assertFalse(source.apply(form, mapOf("date" to setOf("2025-02-29"))).contains("date="))
+        assertFalse(source.apply(form, mapOf("date" to setOf("2026-13-01"))).contains("date="))
+        assertFalse(source.apply(form, mapOf("date" to setOf("2026-1-1"))).contains("date="))
+    }
+
+    @Test fun formDraftDefaultsAndAppliedValuesAreDistinct() {
+        val form = FilterForm("https://projectjav.com/", listOf(
+            Filter("sort", "Sort", listOf(Option("Default", ""), Option("Old", "old")), false, setOf("old"), defaults = setOf("")),
+            Filter("date", "Date", emptyList(), false, setOf("2024-02-29"), text = true, defaults = emptySet(), inputType = "date")
+        ), emptyMap())
+        val initial = form.appliedValues()
+        val reset = form.defaultValues()
+        assertEquals(mapOf("sort" to setOf("old"), "date" to setOf("2024-02-29")), initial)
+        assertEquals(mapOf("sort" to setOf(""), "date" to emptySet<String>()), reset)
+        assertEquals(2, form.changedFields(reset))
+        assertEquals(0, form.changedFields(initial))
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

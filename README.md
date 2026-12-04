@@ -84,3 +84,6 @@ The first device report showed six site-script references but only two infrastru
 
 ## Structural diagnostics v3
 The structure report distinguishes controls with IDs but no names, named controls outside forms, and controls associated with a form through the form attribute. It reports enabled/selected option counts without values. Script reports add bounded file-level counts of event, DOM, transport, response parsing, URL construction, timer and storage syntax markers. These are heuristic diagnostics, not verified event bindings, API definitions or response schemas. No new endpoint access or JavaScript execution is introduced.
+
+## Native form date and draft handling
+Named standard date inputs now use an Android date picker and reject invalid calendar dates when building GET form parameters. The filter sheet distinguishes resetting the current form to defaults from restoring its applied state; cancel discards edits. Changes are scoped to the selected compatible form group. ID-only JavaScript controls remain unverified and are not mapped to guessed request keys. Synthetic unit tests cover date validation and draft semantics.

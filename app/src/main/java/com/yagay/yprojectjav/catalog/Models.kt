@@ -61,6 +61,18 @@ fun Filter.matchingOptions(query: String): List<Option> {
     val terms = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     return options.filter { option -> terms.all { term -> option.label.contains(term, true) || option.group.contains(term, true) || option.value.contains(term, true) } }
 }
+fun parseDateField(value: String): java.time.LocalDate? {
+    if (!Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(value)) return null
+    return runCatching { java.time.LocalDate.parse(value) }.getOrNull()?.takeIf { it.year in 1..9999 }
+}
+
+fun FilterForm.appliedValues(): Map<String, Set<String>> = fields.associate { it.key to it.selected }
+fun FilterForm.defaultValues(): Map<String, Set<String>> = fields.associate { it.key to it.defaults }
+fun FilterForm.changedFields(draft: Map<String, Set<String>>): Int = fields.count { field ->
+    val value = draft[field.key] ?: field.selected
+    value.filter { it.isNotEmpty() }.toSet() != field.selected.filter { it.isNotEmpty() }.toSet()
+}
+
 fun Filter.active(): Boolean = selected != defaults && selected.any { it.isNotBlank() }
 fun NavLink.isDirectory(): Boolean = ProjectSource.groupOf(url) in setOf("演员", "制作商", "标签与分类")
 fun CatalogPage.isRanking(): Boolean = ProjectSource.groupOf(url) == "排行榜"

@@ -491,11 +491,12 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, selectForm: (Int) -> Unit, unmapped: List<String>, onDismiss: () -> Unit, onApply: (Map<String, Set<String>>) -> Unit) {
-    val drafts = remember(forms) { mutableStateMapOf<Int, Map<String, Set<String>>>().apply { forms.forEachIndexed { i, entry -> put(i, entry.fields.associate { it.key to it.selected }) } } }
+    val drafts = remember(forms) { mutableStateMapOf<Int, Map<String, Set<String>>>().apply { forms.forEachIndexed { i, entry -> put(i, entry.appliedValues()) } } }
     val values = drafts[index].orEmpty()
     fun update(key: String, selected: Set<String>) { drafts[index] = drafts[index].orEmpty() + (key to selected) }
     var expanded by remember(form) { mutableStateOf("") }
-    var optionQuery by remember(expanded) { mutableStateOf("") }
+    var optionQuery by remember(form, expanded) { mutableStateOf("") }
+    val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = CatalogueSpacing.dialog).navigationBarsPadding().imePadding()) {
             Text("高级筛选", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = CatalogueSpacing.compact))
@@ -503,12 +504,24 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
                 var show by remember { mutableStateOf(false) }
                 Box { TextButton(onClick = { show = true }) { Text(form.label.ifBlank { "筛选组 ${index + 1}" }, maxLines = 1, overflow = TextOverflow.Ellipsis) }; DropdownMenu(expanded = show, onDismissRequest = { show = false }) { forms.forEachIndexed { i, item -> DropdownMenuItem(text = { Text(item.label) }, onClick = { selectForm(i); show = false }) } } }
             }
+            Text("当前组 · 已修改 ${form.changedFields(values)} 项", style = MaterialTheme.typography.labelMedium)
             if (unmapped.isNotEmpty()) Text("部分网页选项暂未接入（${unmapped.size}）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.weight(1f)) {
                 form.fields.sortedBy { it.kind().ordinal }.forEach { field ->
                     val selected = values[field.key].orEmpty()
                     item(key = "field:" + field.key) {
-                        if (field.text) {
+                        if (field.text && field.inputType == "date") {
+                            val date = parseDateField(selected.firstOrNull().orEmpty())
+                            ListItem(headlineContent = { Text(field.displayLabel()) }, supportingContent = { Text(date?.toString() ?: "未选择日期") },
+                                trailingContent = { TextButton(onClick = { update(field.key, emptySet()) }, enabled = selected.any { it.isNotBlank() }) { Text("清除") } },
+                                modifier = Modifier.clickable {
+                                    val initial = date ?: java.time.LocalDate.now()
+                                    android.app.DatePickerDialog(context, { _, year, month, day ->
+                                        val picked = java.time.LocalDate.of(year, month + 1, day)
+                                        update(field.key, setOf(picked.toString()))
+                                    }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+                                })
+                        } else if (field.text) {
                             OutlinedTextField(selected.firstOrNull().orEmpty(), { update(field.key, setOf(it)) }, label = { Text(field.displayLabel()) }, placeholder = { Text(field.placeholder) }, keyboardOptions = KeyboardOptions(keyboardType = if (field.inputType == "number" || field.inputType == "range") androidx.compose.ui.text.input.KeyboardType.Decimal else androidx.compose.ui.text.input.KeyboardType.Text), singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                             if (field.options.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(field.options.filter { it.label.contains(selected.firstOrNull().orEmpty(), true) || it.value == selected.firstOrNull() }.take(50)) { option -> AssistChip(onClick = { update(field.key, setOf(option.value)) }, label = { Text(option.label) }) }
@@ -543,7 +556,8 @@ private fun FilterSheet(form: FilterForm, forms: List<FilterForm>, index: Int, s
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { drafts[index] = form.fields.associate { it.key to it.defaults } }) { Text("清除") }
+                OutlinedButton(onClick = { drafts[index] = form.defaultValues(); expanded = "" }) { Text("默认") }
+                TextButton(onClick = { drafts[index] = form.appliedValues(); expanded = "" }, enabled = form.changedFields(values) > 0) { Text("恢复") }
                 TextButton(onClick = onDismiss) { Text("取消") }
                 Button(onClick = { onApply(values) }, modifier = Modifier.weight(1f)) { Text("显示结果") }
             }
