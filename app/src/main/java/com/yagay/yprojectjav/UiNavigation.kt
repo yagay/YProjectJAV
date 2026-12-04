@@ -16,3 +16,15 @@ internal fun backDestination(tab:AppTab,profile:ProfilePage,dialog:AppDialog,can
 /** Choose the rail only when there is enough room for its labels at the current font scale. */
 internal fun useSideNavigation(visible:Boolean,widthDp:Float,heightDp:Float,fontScale:Float):Boolean =
     visible && widthDp >= 600f && heightDp >= 360f * fontScale.coerceAtLeast(1f)
+
+/** A modal whose backing data disappeared cannot consume the system back action. */
+internal fun availableDialog(dialog:AppDialog,hasPage:Boolean,hasForms:Boolean,hasSort:Boolean,hasLinkGroup:Boolean):AppDialog {
+    val available=when(dialog){
+        AppDialog.FILTER -> hasPage&&hasForms
+        AppDialog.SORT -> hasPage&&hasSort
+        AppDialog.LINK_FILTER -> hasPage&&hasLinkGroup
+        AppDialog.COVERAGE,AppDialog.JUMP -> hasPage
+        else -> true
+    }
+    return if(available)dialog else AppDialog.NONE
+}

@@ -5,7 +5,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -54,26 +53,6 @@ internal fun EmptyFeedback(message:String) {
         Text(message,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable
-internal fun ProfileScreen(historyCount:Int,onHistory:()->Unit,onSearchHistory:()->Unit,onSettings:()->Unit,onDiagnostics:()->Unit) {
-    LazyColumn(contentPadding=PaddingValues(CatalogueSpacing.page),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        item {
-            SettingsGroup("记录") {
-                SettingsRow("浏览历史","$historyCount 条",onClick=onHistory)
-                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                SettingsRow("搜索历史",onClick=onSearchHistory)
-            }
-        }
-        item {
-            SettingsGroup("应用") {
-                SettingsRow("设置",onClick=onSettings)
-                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                SettingsRow("诊断",onClick=onDiagnostics)
-            }
-        }
-    }
-}
-
 @Composable
 internal fun ConfirmClearDialog(title:String,message:String,onDismiss:()->Unit,onConfirm:()->Unit) {
     AlertDialog(onDismissRequest=onDismiss,title={Text(title)},text={Text(message)},

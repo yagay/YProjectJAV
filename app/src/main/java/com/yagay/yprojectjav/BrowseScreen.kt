@@ -57,11 +57,18 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         query = address?.rawQuery?.split("&")?.firstOrNull { it.substringBefore("=") == "searchTerm" }?.substringAfter("=", "")?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
     }
     val scrollStates = rememberSaveableStateHolder()
-    LaunchedEffect(page?.url, tab) {
-        if (page == null && dialog in setOf(AppDialog.FILTER, AppDialog.SORT, AppDialog.LINK_FILTER, AppDialog.JUMP, AppDialog.COVERAGE)) dialog = AppDialog.NONE
+    val visibleDialog = availableDialog(
+        dialog,
+        hasPage = page != null,
+        hasForms = forms.isNotEmpty(),
+        hasSort = page?.sortControl() != null,
+        hasLinkGroup = page?.linkFilters?.any { it.kind.name == linkFilterKind } == true
+    )
+    LaunchedEffect(dialog, visibleDialog) {
+        if (dialog != visibleDialog) dialog = visibleDialog
     }
     val focus = LocalFocusManager.current
-    val back = backDestination(tab, personalPage, dialog, state.canBack)
+    val back = backDestination(tab, personalPage, visibleDialog, state.canBack)
     fun goBack() {
         when (back) {
             BackDestination.CLOSE_DIALOG -> dialog = AppDialog.NONE
@@ -83,7 +90,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         },
         showNavigation = !detailOpen || tab != AppTab.BROWSE,
         canBack = tab == AppTab.BROWSE && state.canBack || tab == AppTab.PROFILE && personalPage != ProfilePage.HOME,
-        menuOpen = dialog == AppDialog.MENU,
+        menuOpen = visibleDialog == AppDialog.MENU,
         onBack = { goBack() },
         onMenu = { dialog = if (it) AppDialog.MENU else AppDialog.NONE },
         onTab = { dialog = AppDialog.NONE; tab = it },
@@ -229,7 +236,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                 }
                 AppTab.FAVORITES -> EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
-                AppTab.PROFILE -> when (personalPage) {
+                AppTab.PROFILE -> scrollStates.SaveableStateProvider("profile:" + personalPage.name) { when (personalPage) {
                     ProfilePage.HOME -> ProfileScreen(state.history.size, { personalPage = ProfilePage.HISTORY },
                         { dialog = AppDialog.HISTORY }, { personalPage = ProfilePage.SETTINGS }, { personalPage = ProfilePage.DIAGNOSTICS })
                     ProfilePage.HISTORY -> {
@@ -238,63 +245,24 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                     ProfilePage.SETTINGS -> SettingsScreen(state, vm, onClearDirectory = { dialog = AppDialog.CLEAR_DIRECTORY })
                     ProfilePage.DIAGNOSTICS -> DiagnosticsScreen(state, vm, onCoverage = { dialog = AppDialog.COVERAGE }, exportReport = exportReport)
-                }
+                } }
             }
         }
     }
-    if (dialog in setOf(AppDialog.CLEAR_HISTORY, AppDialog.CLEAR_SEARCH_HISTORY, AppDialog.CLEAR_DIRECTORY)) {
-        val target = dialog
-        ConfirmClearDialog(
-            title = when(target) {
-                AppDialog.CLEAR_HISTORY -> "清除浏览历史？"
-                AppDialog.CLEAR_SEARCH_HISTORY -> "清除搜索历史？"
-                else -> "清除已发现分类？"
-            },
-            message = if (target == AppDialog.CLEAR_DIRECTORY) "此操作只清除本地分类记录。" else "此操作不可撤销。",
-            onDismiss = { dialog = AppDialog.NONE },
-            onConfirm = {
-                when(target) {
-                    AppDialog.CLEAR_HISTORY -> vm.clearHistory()
-                    AppDialog.CLEAR_SEARCH_HISTORY -> vm.clearSearchHistory()
-                    AppDialog.CLEAR_DIRECTORY -> vm.clearDirectory()
-                    else -> Unit
-                }
-                dialog = AppDialog.NONE
-            }
-        )
-    }
-    val linkGroup = page?.linkFilters?.firstOrNull { it.kind.name == linkFilterKind }
-    if (dialog == AppDialog.LINK_FILTER && linkGroup != null) {
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE; linkFilterKind = "" }, title = { Text(linkGroup.kind.display) }, text = {
-            LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                items(linkGroup.links) { link ->
-                    ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { dialog = AppDialog.NONE; linkFilterKind = ""; vm.open(link.url) })
-                }
-            }
-        }, confirmButton = { TextButton(onClick = { dialog = AppDialog.NONE; linkFilterKind = "" }) { Text("关闭") } })
-    }
-    if ((dialog == AppDialog.SORT) && page?.sortControl() != null) {
-        val (form, field) = page.sortControl()!!
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE }, title = { Text("排序方式") }, text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(field.options) { option -> ListItem(headlineContent = { Text(option.label) }, leadingContent = { RadioButton(selected = option.value in field.selected, onClick = null) }, modifier = Modifier.clickable { dialog = AppDialog.NONE; vm.filter(form, form.fields.associate { it.key to if (it.key == field.key) setOf(option.value) else it.selected }) }) }
-            }
-        }, confirmButton = { TextButton(onClick = { dialog = AppDialog.NONE }) { Text("取消") } })
-    }
-    if ((dialog == AppDialog.HISTORY)) {
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE }, title = { Text("搜索历史") }, text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(state.searchHistory) { value -> ListItem(headlineContent = { Text(value) }, modifier = Modifier.clickable { query = value; dialog = AppDialog.NONE; tab = AppTab.BROWSE; vm.search(value) }) }; if (state.searchHistory.isEmpty()) item { Text("没有搜索历史") } } }, confirmButton = { TextButton(onClick = { dialog = AppDialog.NONE }) { Text("关闭") } }, dismissButton = { TextButton(onClick = { dialog = AppDialog.CLEAR_SEARCH_HISTORY }) { Text("清除") } })
-    }
-    if ((dialog == AppDialog.COVERAGE) && page != null) {
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。") }; items(FilterKind.entries.filter { it != FilterKind.OTHER }) { kind -> Text(kind.display + when { page.forms.any { form -> form.fields.any { it.kind() == kind } } -> "：已识别静态字段"; page.linkFilter(kind) != null -> "：已识别网页筛选链接"; else -> "：未识别可提交字段" }) }; if (page.unmapped.isNotEmpty()) item { Text("未映射控件", style = MaterialTheme.typography.titleSmall) }; items(page.controlDiagnostics) { value -> ListItem(headlineContent = { Text(value.label) }, supportingContent = { Text(value.kind + " · " + value.reason) }) }; items(page.unmapped.filter { name -> page.controlDiagnostics.none { it.label == name } }) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { dialog = AppDialog.NONE }) { Text("关闭") } })
-    }
-    if ((dialog == AppDialog.JUMP) && page != null) {
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE }, title = { Text("跳转页码") }, text = { Column { OutlinedTextField(jumpText, { jumpText = it.filter(Char::isDigit).take(6) }, label = { Text("页码") }, singleLine = true); page.lastPage?.let { Text("当前已发现页码上限：$it") } } }, confirmButton = { TextButton(onClick = { jumpText.toIntOrNull()?.let(vm::jump); dialog = AppDialog.NONE }, enabled = jumpText.toIntOrNull()?.let { n -> page.jumpAddress(n) != null } == true) { Text("跳转") } }, dismissButton = { TextButton(onClick = { dialog = AppDialog.NONE }) { Text("取消") } })
-    }
-    if ((dialog == AppDialog.FILTER) && page != null && forms.isNotEmpty()) {
-        val index = formIndex.coerceIn(forms.indices)
-        val form = forms[index]
-        FilterSheet(form, forms, index, { formIndex = it }, page.unmapped, onDismiss = { dialog = AppDialog.NONE }, onApply = { values -> dialog = AppDialog.NONE; vm.filter(form, values) })
-    }
+    AppDialogs(
+        dialog = visibleDialog,
+        state = state,
+        vm = vm,
+        forms = forms,
+        formIndex = formIndex,
+        jumpText = jumpText,
+        linkFilterKind = linkFilterKind,
+        onDismiss = { dialog = AppDialog.NONE },
+        onClearSearchHistory = { dialog = AppDialog.CLEAR_SEARCH_HISTORY },
+        onHistorySelected = { value -> query = value; tab = AppTab.BROWSE; vm.search(value) },
+        onJumpText = { jumpText = it },
+        onFormIndex = { formIndex = it }
+    )
 }
 
 @Composable
