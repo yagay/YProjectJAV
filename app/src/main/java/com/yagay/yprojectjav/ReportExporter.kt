@@ -17,24 +17,17 @@ import kotlinx.coroutines.withContext
 
 /** Keep the pending report across rotation, not in the saved-state Bundle. */
 internal class ReportExportState:ViewModel() {
-    private var pending:String?=null
-    private var writing=false
-    fun begin(content:String):Boolean {
-        if(pending!=null||writing||content.isBlank())return false
-        pending=content
-        return true
-    }
-    fun cancel(){pending=null}
+    private val queue=ReportExportQueue()
+    fun begin(content:String):Boolean=queue.begin(content)
+    fun cancel()=queue.cancel()
     fun complete(context:Context,uri:Uri?) {
-        val text=pending
-        pending=null
-        if(uri==null)return
+        if(uri==null){queue.cancel();return}
+        val text=queue.takeForWrite()
         val app=context.applicationContext
         if(text==null){
             Toast.makeText(app,"报告内容已失效，请重新导出",Toast.LENGTH_SHORT).show()
             return
         }
-        writing=true
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -44,7 +37,7 @@ internal class ReportExportState:ViewModel() {
                 Toast.makeText(app,"诊断已保存",Toast.LENGTH_SHORT).show()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){Toast.makeText(app,"诊断保存失败",Toast.LENGTH_SHORT).show()}
-            finally{writing=false}
+            finally{queue.finish()}
         }
     }
 }

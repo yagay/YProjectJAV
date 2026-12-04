@@ -40,14 +40,15 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val page = state.page
     val exportReport = rememberReportExporter()
-    var tab by rememberSaveable { mutableStateOf(AppTab.BROWSE) }
+    val navigation = rememberAppNavigationState()
+    var tab by navigation.tab
     var query by rememberSaveable { mutableStateOf("") }
-    var dialog by rememberSaveable { mutableStateOf(AppDialog.NONE) }
+    var dialog by navigation.dialog
     var formIndex by rememberSaveable { mutableIntStateOf(0) }
     var directoryQuery by rememberSaveable { mutableStateOf("") }
     var jumpText by rememberSaveable { mutableStateOf("") }
     var linkFilterKind by rememberSaveable { mutableStateOf("") }
-    var personalPage by rememberSaveable { mutableStateOf(ProfilePage.HOME) }
+    var personalPage by navigation.profile
     var popularExpanded by rememberSaveable { mutableStateOf(true) }
     val ranking = page?.isRanking() == true
     val detailOpen = page?.detail != null
@@ -93,7 +94,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         menuOpen = visibleDialog == AppDialog.MENU,
         onBack = { goBack() },
         onMenu = { dialog = if (it) AppDialog.MENU else AppDialog.NONE },
-        onTab = { dialog = AppDialog.NONE; tab = it },
+        onTab = navigation::select,
         onHome = { dialog = AppDialog.NONE; vm.home() },
         onRefresh = { dialog = AppDialog.NONE; vm.refresh() },
         onCoverage = { dialog = AppDialog.COVERAGE }

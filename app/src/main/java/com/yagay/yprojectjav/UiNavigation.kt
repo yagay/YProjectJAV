@@ -28,3 +28,21 @@ internal fun availableDialog(dialog:AppDialog,hasPage:Boolean,hasForms:Boolean,h
     }
     return if(available)dialog else AppDialog.NONE
 }
+
+/** Persist stable route names instead of enum ordinals or Android-specific objects. */
+internal data class NavigationSnapshot(
+    val tab:AppTab=AppTab.BROWSE,
+    val profile:ProfilePage=ProfilePage.HOME,
+    val dialog:AppDialog=AppDialog.NONE
+) {
+    fun encode():List<String> = listOf(tab.name,profile.name,dialog.name)
+
+    companion object {
+        fun decode(values:List<String>):NavigationSnapshot {
+            val tab=AppTab.entries.firstOrNull{it.name==values.getOrNull(0)} ?: AppTab.BROWSE
+            val profile=ProfilePage.entries.firstOrNull{it.name==values.getOrNull(1)} ?: ProfilePage.HOME
+            val dialog=AppDialog.entries.firstOrNull{it.name==values.getOrNull(2)} ?: AppDialog.NONE
+            return NavigationSnapshot(tab,profile,if(dialog==AppDialog.MENU)AppDialog.NONE else dialog)
+        }
+    }
+}
