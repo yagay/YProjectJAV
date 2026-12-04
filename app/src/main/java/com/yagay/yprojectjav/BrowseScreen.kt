@@ -328,7 +328,7 @@ private fun WorkCover(entry:Entry){
             verticalArrangement=Arrangement.spacedBy(4.dp)
         ){
             if(owned) WorkCoverBadge("115 已有",androidx.compose.ui.graphics.Color(0xFF22683D))
-            if(hasVariant) WorkCoverBadge("AI DECENSORED",androidx.compose.ui.graphics.Color(0xFF6845A4))
+            if(hasVariant) WorkCoverBadge(WorkMagnetPolicy.VARIANT_LABEL,androidx.compose.ui.graphics.Color(0xFF6845A4))
         }
     }
 }
@@ -379,7 +379,8 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 @Composable
 private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
-    val owned=LocalY115Mirror.current.status(magnet.identity)
+    val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current)
+    val owned=rowStatus.ownership
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val metadata: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
@@ -396,7 +397,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
             magnet.seeds?.let { Text("S: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
             magnet.peers?.let { Text("L: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (magnet.date.isNotBlank()) Text(magnet.date, style = MaterialTheme.typography.labelMedium)
-            if (magnet.variant.isNotBlank()) Text(magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            if (magnet.variant.isNotBlank()) Text(if(rowStatus.variant)WorkMagnetPolicy.VARIANT_LABEL else magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
         if (magnet.name.isNotBlank()) Text(magnet.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }

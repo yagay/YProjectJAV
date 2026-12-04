@@ -61,4 +61,18 @@ class WorkMagnetPolicyTest{
         assertFalse(WorkMagnetPolicy.isOwned(entry,known,live.copy(live=false),now))
         assertFalse(WorkMagnetPolicy.hasQualifiedVariant(entry.copy(url="https://projectjav.com/movie/other"),known))
     }
+    @Test fun alternateExplicitSpellingAndUnicodeSpacesQualify(){
+        assertTrue(WorkMagnetPolicy.isQualifiedVariant("AI DECENSONRED"))
+        assertTrue(WorkMagnetPolicy.isQualifiedVariant("ＡＩ\u00a0DECENSORED"))
+        assertTrue(WorkMagnetPolicy.isQualifiedVariant("AI\u200b DECENSORED"))
+        assertFalse(WorkMagnetPolicy.isQualifiedVariant("NOT AI DECENSORED"))
+        val row=magnet(hash,"AI DECENSONRED")
+        assertTrue(WorkMagnetPolicy.rowStatus(row,live,now).qualifiedOwned)
+        assertTrue(WorkMagnetPolicy.isOwned(entry.copy(magnets=listOf(row)),emptyMap(),live,now))
+    }
+    @Test fun sameHashMergePreservesExplicitVariant(){
+        val merged=WorkMagnetPolicy.mergeMagnetRows(listOf(magnet(hash)),listOf(magnet(hash,"AI DECENSONRED"),magnet(other)))
+        assertEquals(2,merged.size)
+        assertTrue(WorkMagnetPolicy.isOwned(entry.copy(magnets=merged),emptyMap(),live,now))
+    }
 }

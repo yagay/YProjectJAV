@@ -211,13 +211,17 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited, _state.value.autoAppendBlocked)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail?.let { loaded ->
                     val previous = old?.entries?.firstOrNull { it.url == loaded.url }?.magnets.orEmpty()
-                    val merged = (loaded.magnets + previous).distinctBy { it.identity }
+                    val merged = WorkMagnetPolicy.mergeMagnetRows(loaded.magnets, previous)
                     loaded.copy(magnets = merged).withFallbackMetadata(old?.entries?.firstOrNull { it.url == loaded.url } ?: _state.value.favorites.firstOrNull { it.url == loaded.url })
                 }
                 if (detail != null) result = result.copy(detail = detail)
                 // Keep explicit qualifying row-to-hash associations, including currently unowned hashes.
                 val observedEntries=result.entries+listOfNotNull(detail)
-                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
+                coroutineContext.ensureActive()
+                val qualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.isQualifiedVariant(it.variant) } }
+                val ownedQualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.rowStatus(it,_y115.value).qualifiedOwned } }
+                log("COVER_BADGES qualified=$qualifiedRows ownedQualified=$ownedQualifiedRows cachedWorks=${workMagnetHashes.value.size}")
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
