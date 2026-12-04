@@ -161,11 +161,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 normalized.contains("token") || normalized.contains("csrf")
         }
 
-        fun isAllowed(value: String): Boolean {
-            val url = value.toHttpUrlOrNull() ?: return false
-            return url.isHttps && url.host in setOf("projectjav.com", "www.projectjav.com") &&
-                url.port == 443 && url.username.isEmpty() && url.password.isEmpty()
-        }
+        fun isAllowed(value: String): Boolean = AddressPolicy.document(value)
 
         private fun Element.safeHref(): String? = absUrl("href").takeIf { isAllowed(it) && !attr("href").startsWith("#") }?.toHttpUrl()?.newBuilder()?.fragment(null)?.build()?.toString()
         fun groupOf(url: String): String? {
@@ -191,7 +187,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             return element.select("img[data-src], img[data-original], img[data-lazy-src], img[src], img[srcset], source[srcset]").asSequence().flatMap { img ->
                 sequenceOf("data-src", "data-original", "data-lazy-src", "src").map { img.absUrl(it) } +
                     img.attr("srcset").split(',').asSequence().filter { it.isNotBlank() }.mapNotNull { candidate -> img.baseUri().toHttpUrlOrNull()?.resolve(candidate.trim().substringBefore(' '))?.toString() }
-            }.firstOrNull { value -> value.isNotBlank() && value.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true && !value.contains("placeholder", true) }.orEmpty()
+            }.firstOrNull { value -> value.isNotBlank() && AddressPolicy.resource(value) && !value.contains("placeholder", true) }.orEmpty()
         }
 
         private fun related(root: Element, self: String): List<NavLink> =
@@ -264,7 +260,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.let(::clean)?.takeIf { it.isNotBlank() }
                     ?: doc.title()
                 val content = doc.selectFirst(".movie-detail, .movie-details") ?: doc.selectFirst("main, #content") ?: doc.body()
-                val cover = doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true }.orEmpty()
+                val cover = doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { AddressPolicy.resource(it) }.orEmpty()
                 val magnets = MagnetParser.parse(content) { node ->
                     val card = node.closest(".video-item, article, .card")
                     if (card == null || card == content) true else {

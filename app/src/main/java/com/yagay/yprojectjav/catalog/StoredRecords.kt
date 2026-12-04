@@ -33,4 +33,23 @@ internal object StoredRecords {
     }
 
     fun directory(raw: String): List<NavLink> = directoryLinks(links(array(raw))).take(3000)
+
+    private fun encodeLinks(links: List<NavLink>): JSONArray = JSONArray().apply {
+        links.filter { ProjectSource.isAllowed(it.url) && it.label.isNotBlank() }.forEach {
+            put(JSONObject().put("label", it.label).put("url", it.url))
+        }
+    }
+
+    fun encodeEntries(entries: List<Entry>): String = JSONArray().apply {
+        entries.filter { ProjectSource.isAllowed(it.url) && it.title.isNotBlank() }.distinctBy { it.url }.take(1000).forEach {
+            put(JSONObject().put("url", it.url).put("title", it.title).put("image", it.image)
+                .put("summary", it.summary).put("facts", JSONArray(it.facts.filter { fact -> fact.isNotBlank() }))
+                .put("related", encodeLinks(it.related)))
+        }
+    }.toString()
+
+    fun encodeStrings(items: List<String>, limit: Int): String =
+        JSONArray(items.filter { it.isNotBlank() }.distinct().take(limit)).toString()
+
+    fun encodeDirectory(items: List<NavLink>): String = encodeLinks(directoryLinks(items).take(3000)).toString()
 }
