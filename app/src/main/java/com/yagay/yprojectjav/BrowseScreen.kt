@@ -308,22 +308,35 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
     }
 }
 
-/** Cover badge requires a verified owned hash with the explicit required magnet variant. */
+/** Independent variant badge and verified same-hash ownership badge. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkCover(entry:Entry){
     val mirror=LocalY115Mirror.current
     val known=LocalWorkMagnetHashes.current
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
+    val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
-        if(owned)Surface(
-            modifier=Modifier.align(Alignment.TopStart).padding(6.dp),
-            color=androidx.compose.ui.graphics.Color(0xFF22683D),
-            contentColor=androidx.compose.ui.graphics.Color.White,
-            shape=MaterialTheme.shapes.small
+        if(owned||hasVariant) FlowRow(
+            modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(6.dp),
+            horizontalArrangement=when{
+                owned&&hasVariant->Arrangement.SpaceBetween
+                hasVariant->Arrangement.End
+                else->Arrangement.Start
+            },
+            verticalArrangement=Arrangement.spacedBy(4.dp)
         ){
-            Text("115 已有",Modifier.padding(horizontal=7.dp,vertical=3.dp),style=MaterialTheme.typography.labelMedium)
+            if(owned) WorkCoverBadge("115 已有",androidx.compose.ui.graphics.Color(0xFF22683D))
+            if(hasVariant) WorkCoverBadge("AI DECENSORED",androidx.compose.ui.graphics.Color(0xFF6845A4))
         }
+    }
+}
+
+@Composable
+private fun WorkCoverBadge(label:String,color:androidx.compose.ui.graphics.Color){
+    Surface(color=color,contentColor=androidx.compose.ui.graphics.Color.White,shape=MaterialTheme.shapes.small){
+        Text(label,Modifier.padding(horizontal=6.dp,vertical=3.dp),style=MaterialTheme.typography.labelSmall)
     }
 }
 

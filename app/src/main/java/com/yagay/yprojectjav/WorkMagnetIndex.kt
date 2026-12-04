@@ -26,6 +26,11 @@ internal object WorkMagnetPolicy {
     fun hashes(entry:Entry):Set<String> = entry.magnets.asSequence()
         .filter{isQualifiedVariant(it.variant)}
         .mapNotNull{Btih.normalize(it.identity)}.toSet()
+    /** Variant presence is independent of the linked storage account and sync state. */
+    fun hasQualifiedVariant(entry:Entry,known:Map<String,Set<String>>):Boolean{
+        val key=key(entry.url)?:return false
+        return entry.magnets.any{isQualifiedVariant(it.variant)}||known[key].orEmpty().isNotEmpty()
+    }
     fun isOwned(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):Boolean{
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.

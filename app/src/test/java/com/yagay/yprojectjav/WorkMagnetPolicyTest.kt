@@ -49,4 +49,16 @@ class WorkMagnetPolicyTest{
         assertFalse(WorkMagnetPolicy.isOwned(entry,cached,played.copy(includePlayed=false),now))
         assertFalse(WorkMagnetPolicy.isOwned(entry,cached,live,now+Y115Mirror.MAX_AGE+1))
     }
+    @Test fun variantBadgeDoesNotRequireOwnedResource(){
+        val variantEntry=entry.copy(magnets=listOf(magnet(other,"AI DECENSORED"),magnet(hash)))
+        assertTrue(WorkMagnetPolicy.hasQualifiedVariant(variantEntry,emptyMap()))
+        assertFalse(WorkMagnetPolicy.isOwned(variantEntry,emptyMap(),live,now))
+        assertFalse(WorkMagnetPolicy.hasQualifiedVariant(entry.copy(magnets=listOf(magnet(hash))),emptyMap()))
+    }
+    @Test fun cachedVariantBadgeSurvivesWithoutLiveOwnership(){
+        val known=mapOf("/movie/example" to setOf(other))
+        assertTrue(WorkMagnetPolicy.hasQualifiedVariant(entry,known))
+        assertFalse(WorkMagnetPolicy.isOwned(entry,known,live.copy(live=false),now))
+        assertFalse(WorkMagnetPolicy.hasQualifiedVariant(entry.copy(url="https://projectjav.com/movie/other"),known))
+    }
 }
