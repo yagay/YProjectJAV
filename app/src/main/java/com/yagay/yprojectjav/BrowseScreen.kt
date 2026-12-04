@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -175,6 +176,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     connectionNotice(state.networkValidated, state.error != null)?.let { message -> StatusFeedback(message) }
                     state.error?.let { message -> StatusFeedback(message, error = true, action = vm::retry) }
                     val detail = page?.detail
+                    PullToRefreshBox(isRefreshing=state.loading&&!state.appendLoading,onRefresh=vm::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     if (detail != null) {
                         key(detail.url) {
                             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -218,6 +220,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         } }
                     } else scrollStates.SaveableStateProvider("catalog:" + state.browseRoot) {
                         EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header)
+                    }
                     }
                 }
                 AppTab.DIRECTORY -> {

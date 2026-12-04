@@ -7,7 +7,11 @@ import com.yagay.yprojectjav.catalog.Btih
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Y115Resource(val status:String,val verifiedAt:Long)
+data class Y115Resource(val locations:Map<String,Long>){
+    constructor(status:String,verifiedAt:Long):this(mapOf(status to verifiedAt))
+    fun withLocation(location:String,verifiedAt:Long):Y115Resource =
+        Y115Resource(locations+(location to maxOf(verifiedAt,locations[location]?:0L)))
+}
 data class Y115Snapshot(
     val version:String="",
     val entries:Map<String,Y115Resource> = emptyMap(),
@@ -22,13 +26,19 @@ data class Y115MirrorState(
     val enabled:Boolean=true,
     val startup:Boolean=true,
     val refresh:Boolean=true,
-    val resume:Boolean=true
+    val resume:Boolean=true,
+    val includeSaved:Boolean=true,
+    val includePlayed:Boolean=true
 ){
     fun status(identity:String,now:Long=System.currentTimeMillis()):String?{
         if(!enabled||!live||now-snapshot.syncedAt !in 0..Y115Mirror.MAX_AGE)return null
         val key=Btih.normalize(identity)?:return null
         val entry=snapshot.entries[key]?:return null
-        return entry.status.takeIf{now-entry.verifiedAt in 0..Y115Mirror.MAX_AGE}
+        val allowed=listOfNotNull("saved".takeIf{includeSaved},"played".takeIf{includePlayed},"temp")
+        return allowed.firstOrNull{location->entry.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true}
+    }
+    fun count(location:String,now:Long=System.currentTimeMillis()):Int = snapshot.entries.values.count { resource ->
+        resource.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true
     }
 }
 val LocalY115Mirror=staticCompositionLocalOf{Y115MirrorState()}
@@ -41,25 +51,32 @@ class Y115Mirror(context:Context){
         enabled=prefs.getBoolean("enabled",true),
         startup=prefs.getBoolean("startup",true),
         refresh=prefs.getBoolean("refresh",true),
-        resume=prefs.getBoolean("resume",true)
+        resume=prefs.getBoolean("resume",true),
+        includeSaved=prefs.getBoolean("includeSaved",true),
+        includePlayed=prefs.getBoolean("includePlayed",true)
     )
     fun preference(key:String,value:Boolean){prefs.edit().putBoolean(key,value).apply()}
     private fun read():Y115Snapshot=runCatching {
         val root=JSONObject(prefs.getString("snapshot","").orEmpty())
+        // V1 discarded secondary locations. Force a fresh complete snapshot rather than guessing.
+        check(root.optInt("schema")==2)
         val rows=root.getJSONArray("rows")
         val entries=HashMap<String,Y115Resource>()
         for(i in 0 until rows.length()){
             val row=rows.getJSONArray(i)
             val hash=Btih.normalize(row.getString(0))?:continue
             val status=row.getString(1)
-            if(status in STATUSES)entries[hash]=Y115Resource(status,row.getLong(2))
+            if(status in STATUSES){
+                val verified=row.getLong(2)
+                entries[hash]=entries[hash]?.withLocation(status,verified)?:Y115Resource(status,verified)
+            }
         }
         Y115Snapshot(root.getString("version"),entries,prefs.getLong("synced_at",root.getLong("syncedAt")),prefs.getLong("rebuilt_at",root.optLong("rebuiltAt")))
     }.getOrDefault(Y115Snapshot())
     private fun write(snapshot:Y115Snapshot){
         val array=JSONArray()
-        snapshot.entries.forEach{(hash,entry)->array.put(JSONArray().put(hash).put(entry.status).put(entry.verifiedAt))}
-        val root=JSONObject().put("version",snapshot.version).put("syncedAt",snapshot.syncedAt).put("rebuiltAt",snapshot.rebuiltAt).put("rows",array)
+        snapshot.entries.forEach{(hash,entry)->entry.locations.forEach{(location,verified)->array.put(JSONArray().put(hash).put(location).put(verified))}}
+        val root=JSONObject().put("schema",2).put("version",snapshot.version).put("syncedAt",snapshot.syncedAt).put("rebuiltAt",snapshot.rebuiltAt).put("rows",array)
         check(prefs.edit().putString("snapshot",root.toString()).putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit()){"Cannot persist Y115 snapshot"}
     }
     private fun clear(){prefs.edit().remove("snapshot").remove("synced_at").remove("rebuilt_at").commit()}
@@ -76,7 +93,7 @@ class Y115Mirror(context:Context){
                 val version=cursor.getString(3)
                 if(state=="disabled"||state=="unavailable"){
                     clear()
-                    return previous.copy(snapshot=Y115Snapshot(),live=false,syncing=false,message=if(state=="disabled")"请在 Y115 高级设置授权磁力索引联动" else "Y115 尚未登录或正在初始化")
+                    return previous.copy(snapshot=Y115Snapshot(),live=false,syncing=false,message=if(state=="disabled")"请在 Y115 → 设置 → 下载与Aria2 中授权磁力索引联动" else "Y115 尚未登录或正在初始化")
                 }
                 check(version.matches(Regex("[0-9a-f]{64}")))
                 val snapshot=if(state=="unchanged"){
@@ -91,7 +108,7 @@ class Y115Mirror(context:Context){
                         val verified=cursor.getLong(2)
                         check(location in STATUSES&&cursor.getString(3)==version)
                         val prior=entries[hash]
-                        if(prior==null||rank(location)>rank(prior.status)||location==prior.status&&verified>prior.verifiedAt)entries[hash]=Y115Resource(location,verified)
+                        entries[hash]=prior?.withLocation(location,verified)?:Y115Resource(location,verified)
                         check(entries.size<=200000){"Index too large"}
                     }
                     Y115Snapshot(version,entries,now,rebuilt)
@@ -109,6 +126,5 @@ class Y115Mirror(context:Context){
         val URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/snapshot")
         const val MAX_AGE=24L*60*60*1000
         private val STATUSES=setOf("temp","played","saved")
-        private fun rank(status:String)=when(status){"saved"->3;"played"->2;else->1}
     }
 }

@@ -36,14 +36,29 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
         }
         item {
             val link=LocalY115Mirror.current
-            SettingsGroup("115 资源联动") {
-                SettingsSwitchRow("启用115本地索引",link.enabled,{vm.y115Preference("enabled",it)},"仅在本地匹配 Hash")
-                SettingsSwitchRow("启动时同步",link.startup,{vm.y115Preference("startup",it)})
-                SettingsSwitchRow("刷新列表时同步",link.refresh,{vm.y115Preference("refresh",it)})
-                SettingsSwitchRow("返回 App 时同步",link.resume,{vm.y115Preference("resume",it)})
-                val time=link.snapshot.syncedAt.takeIf{it>0}?.let{java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}?:"尚无"
-                SettingsRow(if(link.syncing)"同步中…" else "立即同步115索引",subtitle=link.message+" · 本地 "+link.snapshot.entries.size+" 条 · "+time,enabled=link.enabled&&!link.syncing,onClick=vm::syncY115)
+            SettingsGroup("115 资源联动设置") {
+                SettingsSwitchRow("启用115本地索引",link.enabled,{vm.y115Preference("enabled",it)},"仅使用本地 Hash 匹配")
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                SettingsSwitchRow("启动时自动同步",link.startup,{vm.y115Preference("startup",it)},enabled=link.enabled)
+                SettingsSwitchRow("刷新列表时自动同步",link.refresh,{vm.y115Preference("refresh",it)},enabled=link.enabled)
+                SettingsSwitchRow("返回 App 时自动同步",link.resume,{vm.y115Preference("resume",it)},enabled=link.enabled)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                Text("匹配范围",Modifier.padding(horizontal=16.dp,vertical=10.dp),style=MaterialTheme.typography.titleSmall)
+                SettingsSwitchRow("临时下载",true,{},"始终包含 · ${link.count("temp")} 条",enabled=false)
+                SettingsSwitchRow("手动保存",link.includeSaved,{vm.y115Preference("includeSaved",it)},"${link.count("saved")} 条",enabled=link.enabled)
+                SettingsSwitchRow("已播放",link.includePlayed,{vm.y115Preference("includePlayed",it)},"${link.count("played")} 条",enabled=link.enabled)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                val time=link.snapshot.syncedAt.takeIf{it>0}?.let{java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}?:"尚未同步"
+                val matched=remember(link){link.snapshot.entries.keys.count{link.status(it)!=null}}
+                SettingsRow("本地磁力索引",trailing={Text("${link.snapshot.entries.size} 条")})
+                SettingsRow("当前匹配范围",trailing={Text("$matched 条")})
+                SettingsRow("最后同步时间",subtitle=time)
+                SettingsRow("同步状态",subtitle=if(link.syncing)"正在读取 Y115 索引…" else link.message)
+                if(link.syncing)LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=16.dp))
                 if(!link.live&&link.snapshot.entries.isNotEmpty())Text("历史缓存暂不用于已有标记",Modifier.padding(horizontal=16.dp,vertical=6.dp),style=MaterialTheme.typography.bodySmall)
+                Button(onClick=vm::syncY115,enabled=link.enabled&&!link.syncing,modifier=Modifier.fillMaxWidth().padding(16.dp)){
+                    Text(if(link.syncing)"正在同步…" else "立即同步115索引")
+                }
             }
         }
         item {

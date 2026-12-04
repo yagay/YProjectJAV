@@ -133,7 +133,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){mirror.synchronize(before)}
                 val latest=_y115.value
                 _y115.value=result.copy(enabled=latest.enabled,startup=latest.startup,refresh=latest.refresh,resume=latest.resume,
-                    live=result.live&&latest.enabled)
+                    includeSaved=latest.includeSaved,includePlayed=latest.includePlayed,live=result.live&&latest.enabled)
             }while(pendingMirrorSync&&_y115.value.enabled)
         }
     }
@@ -145,6 +145,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             "startup"->s.copy(startup=value)
             "refresh"->s.copy(refresh=value)
             "resume"->s.copy(resume=value)
+            "includeSaved"->s.copy(includeSaved=value)
+            "includePlayed"->s.copy(includePlayed=value)
             else->s
         }
         if(key=="enabled"&&value)syncY115()
