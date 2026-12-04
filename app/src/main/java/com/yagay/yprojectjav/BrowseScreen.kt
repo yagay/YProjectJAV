@@ -245,7 +245,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         EntryGrid(state.history, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
                     }
                     ProfilePage.SETTINGS -> SettingsScreen(state, vm, onClearDirectory = { dialog = AppDialog.CLEAR_DIRECTORY })
-                    ProfilePage.DIAGNOSTICS -> DiagnosticsScreen(state, vm, onCoverage = { dialog = AppDialog.COVERAGE }, exportReport = exportReport)
+                    ProfilePage.DIAGNOSTICS -> DiagnosticsScreen(state, vm, onCoverage = { dialog = AppDialog.COVERAGE }, exportReport = exportReport.launch, exportBusy = exportReport.busy)
                 } }
             }
         }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -70,4 +72,17 @@ internal fun SettingsSwitchRow(title:String,checked:Boolean,onCheckedChange:(Boo
         colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),
         modifier=Modifier.fillMaxWidth().toggleable(value=checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange)
     )
+}
+
+/** Shared width and padding for settings-style pages, including on tablets. */
+@Composable
+internal fun SettingsPage(gap:Int=16,content:LazyListScope.()->Unit) {
+    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter) {
+        LazyColumn(
+            modifier=Modifier.widthIn(max=720.dp).fillMaxWidth(),
+            contentPadding=PaddingValues(CatalogueSpacing.page),
+            verticalArrangement=Arrangement.spacedBy(gap.dp),
+            content=content
+        )
+    }
 }

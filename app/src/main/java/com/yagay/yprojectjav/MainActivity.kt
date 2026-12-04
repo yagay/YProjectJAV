@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.map
@@ -18,8 +19,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val vm: CatalogViewModel = viewModel()
-            val themeMode by androidx.compose.runtime.remember(vm) { vm.state.map { it.themeMode }.distinctUntilChanged() }.collectAsStateWithLifecycle(initialValue = vm.state.value.themeMode)
-            val dynamicColors by androidx.compose.runtime.remember(vm) { vm.state.map { it.dynamicColors }.distinctUntilChanged() }.collectAsStateWithLifecycle(initialValue = vm.state.value.dynamicColors)
+            val appearance by remember(vm) {
+                vm.state.map { it.themeMode to it.dynamicColors }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = vm.state.value.let { it.themeMode to it.dynamicColors })
+            val (themeMode, dynamicColors) = appearance
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val dark = when (themeMode) { 1 -> false; 2 -> true; else -> systemDark }
             SideEffect {

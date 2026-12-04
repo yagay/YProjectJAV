@@ -4,9 +4,10 @@ package com.yagay.yprojectjav
 internal class ReportExportQueue {
     private var pending:String?=null
     private var writing=false
+    val busy:Boolean get()=pending!=null||writing
 
     fun begin(content:String):Boolean {
-        if(pending!=null||writing||content.isBlank())return false
+        if(busy||content.isBlank())return false
         pending=content
         return true
     }

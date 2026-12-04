@@ -1,7 +1,6 @@
 package com.yagay.yprojectjav
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,7 +9,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirectory:()->Unit) {
-    LazyColumn(contentPadding=PaddingValues(CatalogueSpacing.page),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+    SettingsPage(gap=16) {
         item {
             SettingsGroup("外观") {
                 Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {

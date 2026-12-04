@@ -24,4 +24,17 @@ class ReportExportQueueTest {
         assertTrue(queue.begin("fresh"))
         assertEquals("fresh",queue.takeForWrite())
     }
+    @Test fun busyTracksPickerAndWriteLifecycle() {
+        val queue=ReportExportQueue()
+        assertFalse(queue.busy)
+        assertTrue(queue.begin("report"))
+        assertTrue(queue.busy)
+        assertEquals("report",queue.takeForWrite())
+        assertTrue(queue.busy)
+        queue.finish()
+        assertFalse(queue.busy)
+        assertTrue(queue.begin("another"))
+        queue.cancel()
+        assertFalse(queue.busy)
+    }
 }
