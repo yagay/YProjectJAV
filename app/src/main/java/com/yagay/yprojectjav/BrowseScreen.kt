@@ -386,7 +386,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
     val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current,knownHashes=known)
     val owned=rowStatus.ownership
     LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,LocalY115Mirror.current.live){
-        AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"owned" to (owned?:"none"))
+        AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"variantText" to WorkMagnetPolicy.variantDiagnostic(magnet.variant),"qualified" to rowStatus.variant,"owned" to (owned?:"none"))
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val metadata: @Composable () -> Unit = {

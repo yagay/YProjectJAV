@@ -22,6 +22,7 @@ internal object WorkMagnetPolicy {
     }
     const val VARIANT_LABEL=VariantMetadata.LABEL
     fun isQualifiedVariant(variant:String):Boolean=VariantMetadata.qualified(variant)
+    fun variantDiagnostic(value:String):String=VariantMetadata.diagnosticText(value)
     fun variantReason(value:String):String=when{
         value.isBlank()->"absent"
         isQualifiedVariant(value)->"recognized"
@@ -67,7 +68,7 @@ internal object WorkMagnetPolicy {
         if(where=="detail")rows.take(100).forEach{magnet->
             val match=mirror.match(magnet.identity,now)
             AppDiagnostics.changed("magnet.detail",id+":"+AppDiagnostics.id(Btih.normalize(magnet.identity)?:magnet.identity),
-                "variant" to variantReason(magnet.variant),"variantLength" to magnet.variant.length,
+                "variant" to variantReason(magnet.variant),"variantLength" to magnet.variant.length,"variantText" to variantDiagnostic(magnet.variant),
                 "containsAI" to magnet.variant.contains("AI",true),"containsDecensor" to magnet.variant.contains("DECENS",true),
                 "match" to match.reason,"location" to (match.status?:"none"))
         }

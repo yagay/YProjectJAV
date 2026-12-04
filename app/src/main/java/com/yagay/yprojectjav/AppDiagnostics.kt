@@ -41,7 +41,7 @@ internal object AppDiagnostics {
             }
         }
         val info=runCatching{context.packageManager.getPackageInfo(context.packageName,0)}.getOrNull()
-        event("app.start","sdk" to android.os.Build.VERSION.SDK_INT,"version" to (info?.versionName?:"unknown"),"schema" to 1)
+        event("app.start","sdk" to android.os.Build.VERSION.SDK_INT,"version" to (info?.versionName?:"unknown"),"schema" to 2)
     }
     fun setEnabled(value:Boolean){
         _enabled.value=value;prefs?.edit()?.putBoolean("enabled",value)?.apply()
@@ -87,7 +87,7 @@ internal object AppDiagnostics {
     }
     /** Run on IO; includes only persisted diagnostic events. */
     fun snapshot():String=synchronized(lock){
-        "YProjectJAV diagnostic report\nSchema=1\nSDK="+android.os.Build.VERSION.SDK_INT+
+        "YProjectJAV diagnostic report\nSchema=2\nSDK="+android.os.Build.VERSION.SDK_INT+
             "\nLogging="+_enabled.value+"\nDropped="+dropped.get()+"\n"+readFiles()
     }
     fun clear(){
