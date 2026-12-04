@@ -4,6 +4,10 @@ import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -361,16 +365,26 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
     Surface(tonalElevation = if (compact) 0.dp else 1.dp, shape = MaterialTheme.shapes.small) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(magnet.name.ifBlank { magnet.identity.substringAfterLast(':').take(16) }, style = MaterialTheme.typography.bodyMedium, maxLines = if (compact) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
-                val metadata = listOf(magnet.size, magnet.date).filter { it.isNotBlank() }.joinToString(" · ")
-                if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(magnet.name.ifBlank { "未提供文件名称" }, style = MaterialTheme.typography.bodyMedium)
+            val metadata = listOf(magnet.size, magnet.date).filter { it.isNotBlank() }.joinToString(" · ")
+            if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
+                }) { Text("复制") }
+                TextButton(onClick = {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnet.uri))
+                        context.startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "没有支持磁力链接的应用，请先复制链接", Toast.LENGTH_LONG).show()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "无法打开此链接，请复制后手动打开", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("打开") }
             }
-            TextButton(onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
-            }) { Text("复制") }
         }
     }
 }

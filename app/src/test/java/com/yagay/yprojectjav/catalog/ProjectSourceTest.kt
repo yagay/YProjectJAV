@@ -105,6 +105,25 @@ class ProjectSourceTest {
         assertEquals(a, page.detail!!.magnets.single().uri)
         assertEquals(b, page.entries.first { it.url.endsWith("sample-2") }.magnets.single().uri)
     }
+    @Test fun readsVisibleMagnetNamesAndRejectsHashLabels() {
+        val base = "https://projectjav.com/"
+        val hash = "a".repeat(40)
+        val link = "magnet:?xt=urn:btih:" + hash
+        val html = """<table><tr><td class="torrent-name">Example file name.mkv</td><td><a href="$link">$hash</a></td><td>2 GB</td></tr></table>"""
+        val magnets = MagnetParser.parse(Jsoup.parse(html, base))
+        assertEquals("Example file name.mkv", magnets.single().name)
+        assertEquals("2 GB", magnets.single().size)
+        assertEquals("", MagnetParser.parseUri("$link&dn=$hash")!!.name)
+        val unnamed = MagnetParser.parse(Jsoup.parse("""<a href="$link">$hash</a>""", base))
+        assertEquals("", unnamed.single().name)
+    }
+
+    @Test fun usesNameParameterWhenPageHasNoName() {
+        val link = "magnet:?xt=urn:btih:" + "b".repeat(40) + "&dn=Example%20file.zip"
+        val html = """<table><tr><td>2026-01-02</td><td>5 GB</td><td><a href="${link.replace("&", "&amp;")}">Copy</a></td></tr></table>"""
+        assertEquals("Example file.zip", MagnetParser.parse(Jsoup.parse(html)).single().name)
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

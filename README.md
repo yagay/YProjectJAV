@@ -42,3 +42,6 @@ Native catalogue controls now scroll together with the content rather than occup
 
 ## Magnet metadata display
 Native list cards and detail pages now parse explicitly supplied magnet URIs from HTML and common data attributes. Inline table rows retain names, sizes and dates when present; duplicate hashes are merged within each entry. Related cards are kept separate. The original URI can be copied manually. Links are not persisted to the local favorites/history store, and no automatic downloading, torrent client or player is implemented. Selector structure was cross-checked against the public miyabi ProjectJav parser; tests use synthetic links, and live site/device coverage is unverified.
+
+## Magnet name and manual open
+Prefer explicit visible filename fields or meaningful row/link labels, with decoded dn as fallback. Reject hash-like names and use an honest missing-name label instead of displaying the hash. Full name text wraps without a fixed line limit; copy and manual Android ACTION_VIEW are separate actions. Missing handlers and permission errors display a toast. No automatic launch or download. Tests use synthetic HTML, and the live page's filename selectors and installed handlers require device verification.
