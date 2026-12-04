@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
                 val bar = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
             }
-            CatalogueTheme(dark) { BrowseApp(vm) }
+            CatalogueTheme(dark, state.dynamicColors) { BrowseApp(vm) }
         }
     }
 }

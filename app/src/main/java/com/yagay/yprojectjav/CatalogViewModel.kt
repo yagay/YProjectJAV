@@ -23,7 +23,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private var inspectionJob: Job? = null
     private var activeLoad: LoadIntent? = null
     private val visitedPages = mutableSetOf<String>()
-    private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns(), searchHistory = store.searchHistory(), directory = store.directory(), autoPage = store.autoPage(), themeMode = store.themeMode()))
+    private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns(), searchHistory = store.searchHistory(), directory = store.directory(), autoPage = store.autoPage(), themeMode = store.themeMode(), dynamicColors = store.dynamicColors()))
     val state = _state.asStateFlow()
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private var callbackRegistered = false
@@ -184,6 +184,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         store.save("favorites", updated)
         _state.value = _state.value.copy(favorites = updated)
     }
+    fun dynamicColors(value:Boolean) { store.dynamicColors(value); _state.value = _state.value.copy(dynamicColors=value) }
     fun themeMode(value: Int) { val mode = value.coerceIn(0, 2); store.themeMode(mode); _state.value = _state.value.copy(themeMode = mode) }
     fun columns(value: Int) { store.columns(value); _state.value = _state.value.copy(columns = value) }
     fun autoPage(value: Boolean) { store.autoPage(value); _state.value = _state.value.copy(autoPage = value) }

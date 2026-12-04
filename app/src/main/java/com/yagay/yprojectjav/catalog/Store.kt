@@ -22,6 +22,9 @@ class Store(context: Context) {
     fun autoPage(): Boolean = prefs.getBoolean("autoPage", true)
     fun autoPage(value: Boolean) { prefs.edit().putBoolean("autoPage", value).apply() }
 
+    fun dynamicColors(): Boolean = prefs.getBoolean("dynamicColors", false)
+    fun dynamicColors(value:Boolean) { prefs.edit().putBoolean("dynamicColors",value).apply() }
+
     fun themeMode(): Int = prefs.getInt("themeMode", 0).coerceIn(0, 2)
     fun themeMode(value: Int) { prefs.edit().putInt("themeMode", value.coerceIn(0, 2)).apply() }
 

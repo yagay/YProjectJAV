@@ -182,13 +182,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     if (page != null && !detailOpen && page.pages.isNotEmpty()) PageStrip(page, { vm.open(it) })
                         }
                     }
-                    if (state.loading && !state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    connectionNotice(state.networkValidated, state.error != null)?.let { message ->
-                        Text(message, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    state.error?.let { message ->
-                        Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
-                    }
+                    if (state.loading && !state.appendLoading) LoadingFeedback()
+                    connectionNotice(state.networkValidated, state.error != null)?.let { message -> StatusFeedback(message) }
+                    state.error?.let { message -> StatusFeedback(message, error = true, action = vm::retry) }
                     val detail = page?.detail
                     if (detail != null) {
                         key(detail.url) {
@@ -253,12 +249,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                 }
                 AppTab.FAVORITES -> EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
                 AppTab.PROFILE -> when (personalPage) {
-                    ProfilePage.HOME -> {
-                        ListItem(headlineContent = { Text("浏览历史") }, supportingContent = { Text("${state.history.size} 条") }, modifier = Modifier.clickable { personalPage = ProfilePage.HISTORY })
-                        ListItem(headlineContent = { Text("搜索历史") }, modifier = Modifier.clickable { dialog = AppDialog.HISTORY })
-                        ListItem(headlineContent = { Text("设置") }, modifier = Modifier.clickable { personalPage = ProfilePage.SETTINGS })
-                        ListItem(headlineContent = { Text("诊断") }, modifier = Modifier.clickable { personalPage = ProfilePage.DIAGNOSTICS })
-                    }
+                    ProfilePage.HOME -> ProfileScreen(state.history.size, { personalPage = ProfilePage.HISTORY },
+                        { dialog = AppDialog.HISTORY }, { personalPage = ProfilePage.SETTINGS }, { personalPage = ProfilePage.DIAGNOSTICS })
                     ProfilePage.HISTORY -> {
                         TextButton(onClick = { dialog = AppDialog.CLEAR_HISTORY }) { Text("清除历史") }
                         EntryGrid(state.history, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
@@ -326,7 +318,7 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(CatalogueSpacing.page), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.card), horizontalArrangement = Arrangement.spacedBy(CatalogueSpacing.card)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
-        if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("没有可显示的资料。") }
+        if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyFeedback("没有可显示的资料") }
         if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) {
             if (state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             else OutlinedButton(onClick = next, enabled = !state.loading) { Text(if (state.autoAppendBlocked) "继续加载下一页" else "加载下一页") }
