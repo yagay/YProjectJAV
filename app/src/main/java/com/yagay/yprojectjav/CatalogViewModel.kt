@@ -5,12 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yagay.yprojectjav.catalog.*
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "")
+data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "", val pendingNavigation: Boolean = false)
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
@@ -33,6 +34,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         inspectionJob = viewModelScope.launch {
             try {
                 val report = source.inspectScripts(page)
+                coroutineContext.ensureActive()
                 _state.value = _state.value.copy(scriptLoading = false, scriptReport = report)
                 log("SCRIPT inspection completed")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -60,8 +62,26 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() { store.saveSearchHistory(emptyList()); _state.value = _state.value.copy(searchHistory = emptyList()) }
     fun filter(form: FilterForm, values: Map<String, Set<String>>) = open(source.apply(form, values))
     fun next() { _state.value.page?.next?.let { open(it, append = true) } }
-    fun retry() { val s = _state.value; open(if (s.error == null) s.browseRoot.ifBlank { s.target.ifBlank { source.home } } else s.target.ifBlank { source.home }, append = s.error != null && failedAppend, remember = s.error != null && pendingRemember, refresh = true) }
+    fun refresh() {
+        val s = _state.value
+        open(refreshAddress(s.browseRoot, s.page?.url, s.target, source.home), remember = false, refresh = true)
+    }
+    fun retry() {
+        val s = _state.value
+        if (s.error == null) { refresh(); return }
+        open(s.target.ifBlank { source.home }, append = failedAppend, remember = pendingRemember, refresh = true)
+    }
     fun back() {
+        val current = _state.value
+        if (current.pendingNavigation && current.page != null) {
+            request?.cancel()
+            cancelScriptInspection()
+            failedAppend = false
+            pendingRemember = false
+            _state.value = _state.value.copy(loading = false, appendLoading = false, error = null,
+                target = current.page.url, pendingNavigation = false, canBack = back.isNotEmpty())
+            return
+        }
         if (back.isEmpty()) return
         request?.cancel()
         cancelScriptInspection()
@@ -70,7 +90,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         failedAppend = false
         visitedPages.clear()
         visitedPages.addAll(snapshot.visited)
-        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = snapshot.root, canBack = back.isNotEmpty(), appendLoading = false, autoAppendBlocked = snapshot.autoAppendBlocked)
+        _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = snapshot.root, canBack = back.isNotEmpty(), appendLoading = false, autoAppendBlocked = snapshot.autoAppendBlocked, pendingNavigation = false)
     }
     fun open(url: String, append: Boolean = false, remember: Boolean = true, refresh: Boolean = false) {
         if (!ProjectSource.isAllowed(url)) return
@@ -82,11 +102,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         failedAppend = append
         pendingRemember = remember
         request?.cancel()
-        _state.value = _state.value.copy(loading = true, error = null, target = url, appendLoading = append)
+        val pending = shouldCancelNavigation(old?.url, url, append, remember)
+        _state.value = _state.value.copy(loading = true, error = null, target = url, appendLoading = append, pendingNavigation = pending, canBack = back.isNotEmpty() || pending)
         log("LOAD ${if (append) "next" else "page"}")
         request = viewModelScope.launch {
             try {
                 var result = source.loadPage(url, refresh)
+                coroutineContext.ensureActive()
                 val priorVisited = visitedPages.toSet()
                 if (append && old != null) check(sameListing(old.url, result.url)) { "Pagination redirected to a different listing" }
                 if (!append) visitedPages.clear()
@@ -109,7 +131,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
                 if (favorites != _state.value.favorites) store.save("favorites", favorites)
-                _state.value = _state.value.copy(page = result, loading = false, appendLoading = false, autoAppendBlocked = noProgress, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000))
+                _state.value = _state.value.copy(page = result, target = result.url, pendingNavigation = false, loading = false, appendLoading = false, autoAppendBlocked = noProgress, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000))
                 store.saveDirectory(_state.value.directory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size} magnets=${result.detail?.magnets?.size ?: result.entries.sumOf { it.magnets.size }}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")
@@ -119,6 +141,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 failedAppend = false
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
+                coroutineContext.ensureActive()
                 _state.value = _state.value.copy(loading = false, appendLoading = false, error = e.message ?: "Load failed")
                 log("ERROR ${e.javaClass.simpleName}")
             }

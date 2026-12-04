@@ -124,7 +124,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "更多") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("首页") }, onClick = { menuOpen = false; vm.home() })
-                            DropdownMenuItem(text = { Text("刷新") }, onClick = { menuOpen = false; vm.retry() })
+                            DropdownMenuItem(text = { Text("刷新") }, onClick = { menuOpen = false; vm.refresh() })
                             DropdownMenuItem(text = { Text("接入诊断") }, onClick = { menuOpen = false; coverageOpen = true })
                         }
                     }
