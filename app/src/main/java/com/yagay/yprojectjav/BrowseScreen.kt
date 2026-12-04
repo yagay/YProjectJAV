@@ -178,7 +178,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     val detail = page?.detail
                     PullToRefreshBox(isRefreshing=state.loading&&!state.appendLoading,onRefresh=vm::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     if (detail != null) {
-                        key(detail.url) {
+                        scrollStates.SaveableStateProvider("detail:" + detail.url) {
                             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item {
                                     WorkCover(detail)
@@ -223,7 +223,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     }
                     }
                 }
-                AppTab.DIRECTORY -> {
+                AppTab.DIRECTORY -> scrollStates.SaveableStateProvider("tab:directory") {
                     OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索已发现的分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
                     val groups = remember(state.directory, directoryQuery) { directoryLinks(state.directory).filter { link -> directoryQuery.trim().split(Regex("\\s+")).all { link.label.contains(it, true) } }.sortedBy { it.label.lowercase() }.groupBy { ProjectSource.groupOf(it.url).orEmpty() } }
                     var expandedGroup by rememberSaveable { mutableStateOf("标签与分类") }
@@ -239,7 +239,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         }
                     }
                 }
-                AppTab.FAVORITES -> EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
+                AppTab.FAVORITES -> scrollStates.SaveableStateProvider("tab:favorites") {
+                    EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
+                }
                 AppTab.PROFILE -> scrollStates.SaveableStateProvider("profile:" + personalPage.name) { when (personalPage) {
                     ProfilePage.HOME -> ProfileScreen(state.history.size, { personalPage = ProfilePage.HISTORY },
                         { dialog = AppDialog.HISTORY }, { personalPage = ProfilePage.SETTINGS }, { personalPage = ProfilePage.DIAGNOSTICS })

@@ -22,3 +22,20 @@ internal fun connectionNotice(validated: Boolean?, failed: Boolean): String? = w
     validated == true && failed -> "系统网络可用，可以手动重试。"
     else -> null
 }
+
+/** Refresh the root without throwing away the already visited continuation in this session.
+ * The newly fetched root is authoritative for its own entries; the retained tail is not re-fetched.
+ */
+internal fun retainLoadedTail(fresh:CatalogPage,previous:CatalogPage,previousRootEntries:Set<String>):CatalogPage {
+    if(fresh.detail!=null||previous.detail!=null||previousRootEntries.isEmpty()||
+        !sameListing(fresh.url,previous.url))return fresh
+    val tail=previous.entries.filterNot{it.url in previousRootEntries}
+    if(tail.isEmpty())return fresh
+    val links=(fresh.navigation+previous.navigation).distinctBy{it.url}
+    return fresh.copy(
+        entries=(fresh.entries+tail).distinctBy{it.url},
+        next=previous.next,
+        navigation=links,
+        groups=links.groupBy{ProjectSource.groupOf(it.url)?:"其他"}.map{(label,group)->NavGroup(label,group)}
+    )
+}

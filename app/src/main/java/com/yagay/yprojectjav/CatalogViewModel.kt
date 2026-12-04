@@ -34,12 +34,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             mirrorObserverJob=viewModelScope.launch { kotlinx.coroutines.delay(1000); if(appResumed)syncY115("provider_change") }
         }
     }
-    private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean)
+    private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean,val rootEntries:Set<String>)
     private val back = ArrayDeque<NavigationSnapshot>()
     private var request: Job? = null
     private var inspectionJob: Job? = null
     private var activeLoad: LoadIntent? = null
     private val visitedPages = mutableSetOf<String>()
+    private var rootEntries=emptySet<String>()
     private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns(), searchHistory = store.searchHistory(), directory = store.directory(), autoPage = store.autoPage(), themeMode = store.themeMode(), dynamicColors = store.dynamicColors()))
     val state = _state.asStateFlow()
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
@@ -186,6 +187,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         activeLoad = null
         visitedPages.clear()
         visitedPages.addAll(snapshot.visited)
+        rootEntries=snapshot.rootEntries
         _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = snapshot.root, canBack = back.isNotEmpty(), appendLoading = false, autoAppendBlocked = snapshot.autoAppendBlocked, pendingNavigation = false)
     }
     fun open(url: String, append: Boolean = false, remember: Boolean = true, refresh: Boolean = false) {
@@ -207,17 +209,26 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 var result = source.loadPage(url, refresh)
                 coroutineContext.ensureActive()
                 val priorVisited = visitedPages.toSet()
+                val priorRootEntries=rootEntries
+                val freshRootEntries=result.entries.map{it.url}.toSet()
+                val sameRootRefresh=refresh&&!append&&!remember&&old!=null&&url==_state.value.browseRoot&&result.url==url
+                val preserveTail=sameRootRefresh&&old!=null&&old.detail==null&&result.detail==null&&old.entries.any{it.url !in priorRootEntries}&&priorRootEntries.isNotEmpty()
                 if (append && old != null) check(sameListing(old.url, result.url)) { "Pagination redirected to a different listing" }
-                if (!append) visitedPages.clear()
+                if (!append&&!preserveTail) visitedPages.clear()
                 visitedPages.add(url)
                 visitedPages.add(result.url)
                 var noProgress = false
+                if(preserveTail&&old!=null){
+                    result=retainLoadedTail(result,old,priorRootEntries)
+                    noProgress=_state.value.autoAppendBlocked
+                    AppDiagnostics.event("catalog.refresh_retained","entries" to result.entries.size)
+                }
                 if (append && old != null) {
                     noProgress = !hasNewCatalogueItems(old, result)
                     val links = (old.navigation + result.navigation).distinctBy { it.url }
                     result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, linkFilters = result.linkFilters.ifEmpty { old.linkFilters }, controlDiagnostics = (old.controlDiagnostics + result.controlDiagnostics).distinct(), next = result.next?.takeUnless { it in visitedPages })
                 }
-                else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited, _state.value.autoAppendBlocked)); if (back.size > 30) back.removeFirst() }
+                else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited, _state.value.autoAppendBlocked,priorRootEntries)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail?.let { loaded ->
                     val previous = old?.entries?.firstOrNull { it.url == loaded.url }?.magnets.orEmpty()
                     val merged = WorkMagnetPolicy.mergeMagnetRows(loaded.magnets, previous)
@@ -237,6 +248,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
                 if (favorites != _state.value.favorites) store.save("favorites", favorites)
+                if(!append)rootEntries=freshRootEntries
                 _state.value = _state.value.copy(page = result, target = result.url, pendingNavigation = false, loading = false, appendLoading = false, autoAppendBlocked = noProgress, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000))
                 store.saveDirectory(_state.value.directory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size} magnets=${result.detail?.magnets?.size ?: result.entries.sumOf { it.magnets.size }}")
