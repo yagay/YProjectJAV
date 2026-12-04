@@ -384,8 +384,8 @@ private fun WorkCover(entry:Entry){
             },
             verticalArrangement=Arrangement.spacedBy(4.dp)
         ){
-            if(owned) WorkCoverBadge("115 已有",androidx.compose.ui.graphics.Color(0xFF22683D))
-            if(hasVariant) WorkCoverBadge(WorkMagnetPolicy.VARIANT_LABEL,androidx.compose.ui.graphics.Color(0xFF6845A4))
+            if(owned) WorkCoverBadge("115",androidx.compose.ui.graphics.Color(0xFF22683D))
+            if(hasVariant) WorkCoverBadge("AI",androidx.compose.ui.graphics.Color(0xFF6845A4))
         }
     }
 }
