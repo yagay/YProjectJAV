@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -18,7 +21,12 @@ import androidx.compose.ui.unit.dp
 internal fun DiagnosticsScreen(state:BrowseState,vm:CatalogViewModel,onCoverage:()->Unit,exportReport:(String,String)->Unit,exportBusy:Boolean) {
     val page=state.page
     val context=LocalContext.current
-    val logs=remember(state.diagnostics){state.diagnostics.asReversed()}
+    val logs by AppDiagnostics.recent.collectAsStateWithLifecycle()
+    val logging by AppDiagnostics.enabled.collectAsStateWithLifecycle()
+    val scope=rememberCoroutineScope()
+    var reading by remember{mutableStateOf(false)}
+    var confirmClear by remember{mutableStateOf(false)}
+    if(confirmClear)ConfirmClearDialog("清除日志","仅清除诊断日志，不会清除索引、收藏或历史。",{confirmClear=false},{confirmClear=false;AppDiagnostics.clear()})
     SettingsPage(gap=12) {
         item {
             SettingsGroup("诊断工具") {
@@ -40,14 +48,28 @@ internal fun DiagnosticsScreen(state:BrowseState,vm:CatalogViewModel,onCoverage:
         }
         item {
             if(exportBusy)StatusFeedback("报告导出正在进行")
-            SettingsGroup("日志") {
-                SettingsRow("复制日志","${logs.size} 条记录",enabled=logs.isNotEmpty(),onClick={
+            SettingsGroup("运行日志") {
+                SettingsSwitchRow("记录诊断日志",logging,AppDiagnostics::setEnabled,"仅保存在本机；自动轮转，最多约1MB")
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                SettingsRow("导出完整日志","包含115联动、磁力匹配、封面标记、缓存与异常；不含原始链接或账号凭证",
+                    enabled=!exportBusy&&!reading,onClick={
+                        scope.launch{
+                            reading=true
+                            try{
+                                val report=withContext(Dispatchers.IO){AppDiagnostics.snapshot()}
+                                val stamp=java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(java.util.Date())
+                                exportReport("YProjectJAV-diagnostic-$stamp.txt",report)
+                            }finally{reading=false}
+                        }
+                    })
+                SettingsRow("复制日志","最近 ${logs.size} 条记录",enabled=logs.isNotEmpty(),onClick={
                     val ok=runCatching{
                         val clipboard=context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("YProjectJAV diagnostics",state.diagnostics.joinToString("\n")))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("YProjectJAV diagnostics",logs.asReversed().joinToString("\n")))
                     }.isSuccess
                     Toast.makeText(context,if(ok)"日志已复制" else "无法复制日志",Toast.LENGTH_SHORT).show()
                 })
+                SettingsRow("清除日志",onClick={confirmClear=true})
             }
         }
         if(logs.isEmpty())item{EmptyFeedback("暂无诊断日志")}

@@ -30,13 +30,22 @@ data class Y115MirrorState(
     val includeSaved:Boolean=true,
     val includePlayed:Boolean=true
 ){
-    fun status(identity:String,now:Long=System.currentTimeMillis()):String?{
-        if(!enabled||!live||now-snapshot.syncedAt !in 0..Y115Mirror.MAX_AGE)return null
-        val key=Btih.normalize(identity)?:return null
-        val entry=snapshot.entries[key]?:return null
+    data class Match(val status:String?,val reason:String)
+    fun match(identity:String,now:Long=System.currentTimeMillis()):Match{
+        if(!enabled)return Match(null,"disabled")
+        if(!live)return Match(null,"not_live")
+        if(now-snapshot.syncedAt !in 0..Y115Mirror.MAX_AGE)return Match(null,"snapshot_expired")
+        val key=Btih.normalize(identity)?:return Match(null,"invalid_hash")
+        val entry=snapshot.entries[key]?:return Match(null,"hash_missing")
         val allowed=listOfNotNull("saved".takeIf{includeSaved},"played".takeIf{includePlayed},"temp")
-        return allowed.firstOrNull{location->entry.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true}
+        val found=allowed.firstOrNull{location->entry.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true}
+        return Match(found,when{
+            found!=null->"matched"
+            entry.locations.any{(location,time)->location !in allowed&&now-time in 0..Y115Mirror.MAX_AGE}->"scope_excluded"
+            else->"record_expired"
+        })
     }
+    fun status(identity:String,now:Long=System.currentTimeMillis()):String?=match(identity,now).status
     fun count(location:String,now:Long=System.currentTimeMillis()):Int = snapshot.entries.values.count { resource ->
         resource.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true
     }
@@ -89,6 +98,7 @@ class Y115Mirror(context:Context){
             app.contentResolver.query(uri,null,null,null,null)?.use{cursor->
                 check(cursor.moveToFirst()&&cursor.getString(0).isEmpty()){"Invalid snapshot header"}
                 val state=cursor.getString(1)
+                AppDiagnostics.event("mirror.provider","state" to (state.takeIf{it in setOf("ready","unchanged","disabled","unavailable")}?: "invalid"),"cached" to previous.snapshot.entries.size)
                 val rebuilt=cursor.getLong(2)
                 val version=cursor.getString(3)
                 if(state=="disabled"||state=="unavailable"){
@@ -116,8 +126,9 @@ class Y115Mirror(context:Context){
                 if(state=="unchanged")check(prefs.edit().putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit())
                 else write(snapshot)
                 previous.copy(snapshot=snapshot,live=true,syncing=false,message=if(rebuilt==0L)"已同步；Y115 初始索引可能仍在建立" else "已同步")
-            }?:previous.copy(live=false,syncing=false,message="无法读取 Y115 索引")
+            }?:run{AppDiagnostics.event("mirror.provider_null");previous.copy(live=false,syncing=false,message="无法读取 Y115 索引")}
         }catch(e:Exception){
+            AppDiagnostics.error("mirror.error",e)
             // Keep the historical local snapshot for diagnostics, but never label an unverified account as owned.
             previous.copy(live=false,syncing=false,message="Y115 未安装、未授权或暂时不可用")
         }

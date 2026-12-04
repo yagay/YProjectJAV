@@ -316,6 +316,9 @@ private fun WorkCover(entry:Entry){
     val known=LocalWorkMagnetHashes.current
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
     val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
+    LaunchedEffect(entry,owned,hasVariant,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
+        WorkMagnetPolicy.logEntry(entry,known,mirror,"render")
+    }
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
         if(owned||hasVariant) FlowRow(
@@ -381,6 +384,9 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
     val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current)
     val owned=rowStatus.ownership
+    LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,LocalY115Mirror.current.live){
+        AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"owned" to (owned?:"none"))
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val metadata: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {

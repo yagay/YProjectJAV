@@ -31,7 +31,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         override fun onChange(selfChange:Boolean) {
             if(!appResumed)return
             mirrorObserverJob?.cancel()
-            mirrorObserverJob=viewModelScope.launch { kotlinx.coroutines.delay(1000); if(appResumed)syncY115() }
+            mirrorObserverJob=viewModelScope.launch { kotlinx.coroutines.delay(1000); if(appResumed)syncY115("provider_change") }
         }
     }
     private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean)
@@ -61,6 +61,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) { updateConnection() }
     }
     init {
+        AppDiagnostics.init(app)
         callbackRegistered = runCatching {
             connectivity?.let { it.registerDefaultNetworkCallback(connectionCallback); true } ?: false
         }.getOrDefault(false)
@@ -113,7 +114,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun filter(form: FilterForm, values: Map<String, Set<String>>) = open(source.apply(form, values))
     fun next() { _state.value.page?.next?.let { open(it, append = true) } }
     fun refresh() {
-        if(_y115.value.refresh) syncY115()
+        AppDiagnostics.event("catalog.refresh")
+        if(_y115.value.refresh) syncY115("refresh")
         val s = _state.value
         open(refreshAddress(s.browseRoot, s.page?.url, s.target, source.home), remember = false, refresh = true)
     }
@@ -121,22 +123,27 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppResumed(){
         appResumed=true
         val s=_y115.value
-        if((!hasResumed&&s.startup)||(hasResumed&&s.resume))syncY115()
+        if((!hasResumed&&s.startup)||(hasResumed&&s.resume))syncY115(if(hasResumed)"resume" else "startup")
         hasResumed=true
     }
     private var pendingMirrorSync=false
-    fun syncY115(){
+    fun syncY115(){syncY115("manual")}
+    private fun syncY115(trigger:String){
+        AppDiagnostics.event("mirror.request","trigger" to trigger,"enabled" to _y115.value.enabled)
         if(!_y115.value.enabled)return
-        if(mirrorJob?.isActive==true){pendingMirrorSync=true;return}
+        if(mirrorJob?.isActive==true){pendingMirrorSync=true;AppDiagnostics.event("mirror.coalesced");return}
         mirrorJob=viewModelScope.launch{
             do{
                 pendingMirrorSync=false
                 val before=_y115.value
+                val started=android.os.SystemClock.elapsedRealtime()
                 _y115.value=before.copy(syncing=true)
+                AppDiagnostics.event("mirror.start","cached" to before.snapshot.entries.size,"saved" to before.includeSaved,"played" to before.includePlayed)
                 val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){mirror.synchronize(before)}
                 val latest=_y115.value
                 _y115.value=result.copy(enabled=latest.enabled,startup=latest.startup,refresh=latest.refresh,resume=latest.resume,
                     includeSaved=latest.includeSaved,includePlayed=latest.includePlayed,live=result.live&&latest.enabled)
+                AppDiagnostics.event("mirror.finish","live" to result.live,"total" to result.snapshot.entries.size,"temp" to result.count("temp"),"played" to result.count("played"),"saved" to result.count("saved"),"ms" to (android.os.SystemClock.elapsedRealtime()-started))
             }while(pendingMirrorSync&&_y115.value.enabled)
         }
     }
@@ -152,7 +159,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             "includePlayed"->s.copy(includePlayed=value)
             else->s
         }
-        if(key=="enabled"&&value)syncY115()
+        AppDiagnostics.event("mirror.preference","key" to key,"value" to value)
+        if(key=="enabled"&&value)syncY115("enable")
     }
     fun retry() {
         val s = _state.value
@@ -193,6 +201,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         val pending = shouldCancelNavigation(old?.url, url, append, remember)
         _state.value = _state.value.copy(loading = true, error = null, target = url, appendLoading = append, pendingNavigation = pending, canBack = back.isNotEmpty() || pending)
         log("LOAD ${if (append) "next" else "page"}")
+        AppDiagnostics.event("catalog.load","append" to append,"refresh" to refresh,"id" to AppDiagnostics.id(url))
         request = viewModelScope.launch {
             try {
                 var result = source.loadPage(url, refresh)
@@ -222,6 +231,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val qualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.isQualifiedVariant(it.variant) } }
                 val ownedQualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.rowStatus(it,_y115.value).qualifiedOwned } }
                 log("COVER_BADGES qualified=$qualifiedRows ownedQualified=$ownedQualifiedRows cachedWorks=${workMagnetHashes.value.size}")
+                AppDiagnostics.event("catalog.parsed","entries" to result.entries.size,"detail" to (detail!=null),"rows" to observedEntries.sumOf{it.magnets.size},"qualified" to qualifiedRows,"ownedQualified" to ownedQualifiedRows,"cachedWorks" to workMagnetHashes.value.size)
+                detail?.let{WorkMagnetPolicy.logEntry(it,workMagnetHashes.value,_y115.value,"detail") }
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
@@ -240,6 +251,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val failure = networkFailure(e)
                 _state.value = _state.value.copy(loading = false, appendLoading = false, error = failure.message)
                 log("ERROR " + failure.kind.name + " " + e.javaClass.simpleName)
+                AppDiagnostics.event("catalog.error","kind" to failure.kind.name,"error" to e.javaClass.simpleName)
             }
         }
     }

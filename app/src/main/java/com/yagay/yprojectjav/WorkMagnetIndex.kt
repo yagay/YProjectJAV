@@ -32,6 +32,11 @@ internal object WorkMagnetPolicy {
             it.replace(spaces," ").trim().uppercase(java.util.Locale.ROOT) in explicitAliases
         }
     }
+    fun variantReason(value:String):String=when{
+        value.isBlank()->"absent"
+        isQualifiedVariant(value)->"recognized"
+        else->"unrecognized"
+    }
     data class RowStatus(val variant:Boolean,val ownership:String?){
         val qualifiedOwned:Boolean get()=variant&&ownership!=null
     }
@@ -62,6 +67,25 @@ internal object WorkMagnetPolicy {
         val key=key(entry.url)?:return false
         return entry.magnets.any{isQualifiedVariant(it.variant)}||known[key].orEmpty().isNotEmpty()
     }
+    fun logEntry(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,where:String){
+        if(!AppDiagnostics.enabled.value)return
+        val key=key(entry.url)
+        val id=AppDiagnostics.id(key?:entry.url)
+        val now=System.currentTimeMillis()
+        val rows=entry.magnets
+        val knownCount=known[key].orEmpty().size
+        AppDiagnostics.changed("cover."+where,id,"validKey" to (key!=null),"rows" to rows.size,
+            "qualified" to rows.count{isQualifiedVariant(it.variant)},"owned" to rows.count{mirror.status(it.identity,now)!=null},
+            "cached" to knownCount,"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,known,mirror,now),
+            "live" to mirror.live)
+        if(where=="detail")rows.take(100).forEach{magnet->
+            val match=mirror.match(magnet.identity,now)
+            AppDiagnostics.changed("magnet.detail",id+":"+AppDiagnostics.id(Btih.normalize(magnet.identity)?:magnet.identity),
+                "variant" to variantReason(magnet.variant),"variantLength" to magnet.variant.length,
+                "containsAI" to magnet.variant.contains("AI",true),"containsDecensor" to magnet.variant.contains("DECENS",true),
+                "match" to match.reason,"location" to (match.status?:"none"))
+        }
+    }
     fun isOwned(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):Boolean{
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.
@@ -90,6 +114,7 @@ internal class WorkMagnetIndex(context:Context){
         }
         _hashes.value=result.toMap()
         loaded=true
+        AppDiagnostics.event("work_index.load","works" to result.size,"hashes" to result.values.sumOf{it.size})
     }
     @Synchronized fun record(entries:List<Entry>){
         load()
@@ -107,5 +132,6 @@ internal class WorkMagnetIndex(context:Context){
         changed.forEach{(key,hashes)->editor.putStringSet(key,hashes)}
         editor.apply()
         _hashes.value=_hashes.value+changed
+        AppDiagnostics.event("work_index.record","changed" to changed.size,"works" to _hashes.value.size)
     }
 }
