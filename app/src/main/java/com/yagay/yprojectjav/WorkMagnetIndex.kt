@@ -18,19 +18,28 @@ internal object WorkMagnetPolicy {
         if(!path.startsWith("/movie/")||path.removePrefix("/movie/").isBlank())return null
         return path
     }
-    fun hashes(entry:Entry):Set<String> = entry.magnets.mapNotNull{Btih.normalize(it.identity)}.toSet()
+    private val whitespace=Regex("\\s+")
+    // Match explicit row metadata only; do not infer a variant from a title or filename.
+    fun isQualifiedVariant(variant:String):Boolean = variant.split('·','|').any{
+        it.trim().replace(whitespace," ").equals("AI DECENSORED",ignoreCase=true)
+    }
+    fun hashes(entry:Entry):Set<String> = entry.magnets.asSequence()
+        .filter{isQualifiedVariant(it.variant)}
+        .mapNotNull{Btih.normalize(it.identity)}.toSet()
     fun isOwned(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):Boolean{
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.
-        return entry.magnets.any{mirror.status(it.identity,now)!=null} ||
+        // Both conditions must belong to the same hash, not two magnets on the same work.
+        return hashes(entry).any{mirror.status(it,now)!=null} ||
             known[key].orEmpty().any{mirror.status(it,now)!=null}
     }
 }
 internal val LocalWorkMagnetHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
 
-/** Durable local hash-only association cache. Access from the IO dispatcher. */
+/** Durable cache of hashes whose own magnet rows carry the required explicit variant. */
 internal class WorkMagnetIndex(context:Context){
-    private val prefs=context.applicationContext.getSharedPreferences("work_magnet_index_v1",Context.MODE_PRIVATE)
+    // V1 contained unqualified hashes, so it cannot be migrated as positive evidence.
+    private val prefs=context.applicationContext.getSharedPreferences("work_magnet_index_qualified_v2",Context.MODE_PRIVATE)
     private val _hashes=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
     val hashes=_hashes.asStateFlow()
     private var loaded=false

@@ -215,7 +215,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     loaded.copy(magnets = merged).withFallbackMetadata(old?.entries?.firstOrNull { it.url == loaded.url } ?: _state.value.favorites.firstOrNull { it.url == loaded.url })
                 }
                 if (detail != null) result = result.copy(detail = detail)
-                // Keep associations discovered on listing cards and detail pages, including unowned hashes.
+                // Keep explicit qualifying row-to-hash associations, including currently unowned hashes.
                 val observedEntries=result.entries+listOfNotNull(detail)
                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)

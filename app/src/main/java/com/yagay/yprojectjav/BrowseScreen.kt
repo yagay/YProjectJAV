@@ -308,7 +308,7 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
     }
 }
 
-/** Shared cover for grid, detail, history, favorites and related entries. */
+/** Cover badge requires a verified owned hash with the explicit required magnet variant. */
 @Composable
 private fun WorkCover(entry:Entry){
     val mirror=LocalY115Mirror.current
