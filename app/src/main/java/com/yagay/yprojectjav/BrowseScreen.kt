@@ -14,8 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yagay.yprojectjav.catalog.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -179,7 +183,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     PullToRefreshBox(isRefreshing=state.loading&&!state.appendLoading,onRefresh=vm::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     if (detail != null) {
                         scrollStates.SaveableStateProvider("detail:" + detail.url) {
-                            LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BackToTopColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item {
                                     WorkCover(detail)
                                     Text(detail.title, style = MaterialTheme.typography.titleLarge)
@@ -209,7 +213,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             }
                         }
                     } else if (page != null && page.entries.isEmpty() && page.navigation.any { it.isDirectory() }) {
-                        scrollStates.SaveableStateProvider("directory:" + state.browseRoot) { LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                        scrollStates.SaveableStateProvider("directory:" + state.browseRoot) { BackToTopColumn(contentPadding = PaddingValues(12.dp)) {
                             item { header() }
                             page.groups.filter { group -> group.links.any { it.isDirectory() } }.forEach { group ->
                                 item { Text(group.label, style = MaterialTheme.typography.titleMedium) }
@@ -227,7 +231,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                     OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索已发现的分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
                     val groups = remember(state.directory, directoryQuery) { directoryLinks(state.directory).filter { link -> directoryQuery.trim().split(Regex("\\s+")).all { link.label.contains(it, true) } }.sortedBy { it.label.lowercase() }.groupBy { ProjectSource.groupOf(it.url).orEmpty() } }
                     var expandedGroup by rememberSaveable { mutableStateOf("标签与分类") }
-                    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                    BackToTopColumn(contentPadding = PaddingValues(12.dp)) {
                         listOf("标签与分类", "演员", "制作商").forEach { label ->
                             val links = groups[label].orEmpty()
                             item { ListItem(headlineContent = { Text(label) }, supportingContent = { Text("${links.size} 个已发现条目") }, modifier = Modifier.clickable { expandedGroup = if (expandedGroup == label) "" else label }) }
@@ -271,6 +275,43 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     )
 }
 
+/** Shared compact overlay, local to the current scroll container. */
+@Composable
+private fun BackToTopButton(visible:Boolean,onClick:()->Unit,modifier:Modifier=Modifier){
+    if(visible)SmallFloatingActionButton(
+        onClick=onClick,
+        modifier=modifier,
+        containerColor=MaterialTheme.colorScheme.secondaryContainer,
+        contentColor=MaterialTheme.colorScheme.onSecondaryContainer
+    ){
+        Icon(Icons.Default.KeyboardArrowUp,contentDescription="回到顶部")
+    }
+}
+
+@Composable
+private fun BackToTopColumn(
+    contentPadding:PaddingValues,
+    verticalArrangement:Arrangement.Vertical=Arrangement.Top,
+    content:LazyListScope.()->Unit
+){
+    val list=rememberLazyListState()
+    val scope=rememberCoroutineScope()
+    val threshold=with(androidx.compose.ui.platform.LocalDensity.current){240.dp.roundToPx()}
+    val visible by remember(list,threshold){derivedStateOf{
+        list.firstVisibleItemIndex>0||list.firstVisibleItemScrollOffset>threshold
+    }}
+    Box(Modifier.fillMaxWidth().fillMaxHeight()){
+        LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=contentPadding,
+            verticalArrangement=verticalArrangement,content=content)
+        BackToTopButton(visible=visible,modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp),onClick={
+            scope.launch{
+                if(list.firstVisibleItemIndex>20)list.scrollToItem(5)
+                list.animateScrollToItem(0)
+            }
+        })
+    }
+}
+
 @Composable
 private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null) {
     val grid = rememberLazyGridState()
@@ -280,7 +321,11 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage, state.autoAppendBlocked) {
         if (state.autoPage && !state.autoAppendBlocked && nearEnd && hasNext && !state.loading && state.error == null) next()
     }
-    LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, contentPadding = PaddingValues(CatalogueSpacing.page), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.card), horizontalArrangement = Arrangement.spacedBy(CatalogueSpacing.card)) {
+    val scope=rememberCoroutineScope()
+    val threshold=with(androidx.compose.ui.platform.LocalDensity.current){240.dp.roundToPx()}
+    val showTop by remember(grid,threshold){derivedStateOf{grid.firstVisibleItemIndex>0||grid.firstVisibleItemScrollOffset>threshold}}
+    Box(Modifier.fillMaxWidth().fillMaxHeight()) {
+    LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, modifier=Modifier.fillMaxSize(), contentPadding = PaddingValues(CatalogueSpacing.page), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.card), horizontalArrangement = Arrangement.spacedBy(CatalogueSpacing.card)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
         items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
         if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyFeedback("没有可显示的资料") }
@@ -289,6 +334,13 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
             else OutlinedButton(onClick = next, enabled = !state.loading) { Text(if (state.autoAppendBlocked) "继续加载下一页" else "加载下一页") }
         }
         if (footerPage != null && footerPage.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageStrip(footerPage, openPage) }
+    }
+    BackToTopButton(visible=showTop,modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp),onClick={
+        scope.launch{
+            if(grid.firstVisibleItemIndex>20)grid.scrollToItem(6)
+            grid.animateScrollToItem(0)
+        }
+    })
     }
 }
 
