@@ -75,3 +75,6 @@ Observed same-listing links that change only one supported filter family can sup
 
 ## Structural diagnostics export
 The diagnostics screen can save a local TXT containing bounded form/control identifiers, option counts, data-attribute names and coarse same-site route families. No option values, query values, page text, hidden inputs, inline script bodies, cookies or credentials are exported. This helps identify missing controls without assuming undocumented endpoints. Actual JavaScript-backed option retrieval is not implemented or verified by this report. Synthetic regression test checks exclusion of private values.
+
+## Static public script inspection
+The diagnostics screen offers an explicit, cancellable static inspection action and a separate TXT export. At most six same-site, query-free .js resources (512 KiB each, 8-second per-file timeout) are read. Literal fetch/XHR/Ajax/axios declarations and parameter names are reported as unverified candidates with coarse route families. Inline script excerpts are scanned locally and not exported. External scripts, redirects, query-bearing resource URLs, and unexpected content types are skipped. No scripts are executed and no candidate endpoint is called. Static heuristics cannot establish dynamically constructed URLs, methods, response formats or full dynamic feature coverage. Tests are synthetic.

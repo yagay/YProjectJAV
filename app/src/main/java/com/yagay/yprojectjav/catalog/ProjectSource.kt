@@ -60,7 +60,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
 
     private data class HtmlReply(val code: Int, val location: String?, val html: String?)
 
-    private suspend fun requestHtml(request: Request): HtmlReply = suspendCancellableCoroutine { continuation ->
+    private suspend fun requestHtml(request: Request, maxBytes: Long = 8L * 1024 * 1024, scriptOnly: Boolean = false): HtmlReply = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -75,9 +75,13 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                         else {
                             check(it.isSuccessful) { "HTTP ${it.code}; retry later" }
                             val body = it.body ?: error("Empty response")
+                            if (scriptOnly) {
+                                val type = body.contentType()?.toString().orEmpty().lowercase()
+                                check("javascript" in type || "ecmascript" in type || type.startsWith("text/plain")) { "Unexpected script content type" }
+                            }
                             val stream = body.source()
-                            stream.request(8L * 1024 * 1024 + 1)
-                            check(stream.buffer.size <= 8L * 1024 * 1024) { "Response exceeds 8 MB" }
+                            stream.request(maxBytes + 1)
+                            check(stream.buffer.size <= maxBytes) { "Response exceeds byte limit" }
                             HtmlReply(it.code, null, stream.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
                         }
                     }
@@ -109,6 +113,36 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }
         }
         error("Too many redirects")
+    }
+
+    suspend fun inspectScripts(page: CatalogPage): String = withContext(Dispatchers.IO) {
+        val report = StringBuilder(page.inspection)
+        report.appendLine().appendLine("Static script inspection v1 — candidates only, not verified calls")
+        report.appendLine("inlineCandidates=" + page.inlineFindings.size)
+        page.inlineFindings.forEach { report.appendLine("inline: " + it) }
+        val urls = page.scriptUrls.filter { isAllowed(it) }.distinct().take(ScriptInspector.MAX_FILES)
+        report.appendLine("eligibleStaticFiles=" + urls.size)
+        for ((index, url) in urls.withIndex()) {
+            ensureActive()
+            report.appendLine("file " + (index + 1) + ": " + ScriptInspector.resourceLabel(url))
+            try {
+                val reply = kotlinx.coroutines.withTimeout(8000L) {
+                    requestHtml(Request.Builder().url(url).header("Accept", "application/javascript,text/javascript").build(), ScriptInspector.MAX_BYTES, scriptOnly = true)
+                }
+                check(reply.code in 200..299 && reply.html != null) { "Script redirect or empty response" }
+                val findings = ScriptInspector.scan(reply.html, page.url)
+                report.appendLine("candidates=" + findings.size)
+                findings.forEach { report.appendLine(it) }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                ensureActive()
+                report.appendLine("status=timeout")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                report.appendLine("status=unavailable (" + e.javaClass.simpleName + ")")
+            }
+        }
+        report.appendLine("No scripts executed. No candidate endpoints requested. Query values and script bodies omitted.")
+        report.toString().take(48000)
     }
 
     companion object {
@@ -287,7 +321,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     if (a.closest(".video-item") == null && groupOf(address) == "演员" && label.endsWith("Movies >>>", true)) NavLink(label.substringBeforeLast(" Movies", label).trim(), address) else null
                 }
             } else null
-            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured, linkFilters, diagnostics, SourceInspection.inspect(doc, url))
+            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured, linkFilters, diagnostics, SourceInspection.inspect(doc, url), ScriptInspector.scriptUrls(doc), ScriptInspector.inlineFindings(doc, url))
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {

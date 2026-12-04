@@ -10,13 +10,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0)
+data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "")
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
     private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean)
     private val back = ArrayDeque<NavigationSnapshot>()
     private var request: Job? = null
+    private var inspectionJob: Job? = null
     private var failedAppend = false
     private var pendingRemember = false
     private val visitedPages = mutableSetOf<String>()
@@ -24,6 +25,26 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     val state = _state.asStateFlow()
     init { open(source.home, remember = false) }
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
+    fun inspectScripts() {
+        val page = _state.value.page ?: return
+        if (_state.value.scriptLoading) return
+        inspectionJob?.cancel()
+        _state.value = _state.value.copy(scriptLoading = true, scriptReport = "")
+        inspectionJob = viewModelScope.launch {
+            try {
+                val report = source.inspectScripts(page)
+                _state.value = _state.value.copy(scriptLoading = false, scriptReport = report)
+                log("SCRIPT inspection completed")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.value = _state.value.copy(scriptLoading = false, scriptReport = "Script inspection failed: " + e.javaClass.simpleName)
+            }
+        }
+    }
+    fun cancelScriptInspection() {
+        inspectionJob?.cancel()
+        _state.value = _state.value.copy(scriptLoading = false, scriptReport = "")
+    }
     fun home() = open(source.home)
     fun ranking() = open(_state.value.page?.navigation?.firstOrNull { ProjectSource.groupOf(it.url) == "排行榜" && pageNumber(it.url) == null }?.url ?: "https://projectjav.com/mostviewed")
     fun jump(page: Int) { _state.value.page?.jumpAddress(page)?.let { open(it) } }
@@ -43,6 +64,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         if (back.isEmpty()) return
         request?.cancel()
+        cancelScriptInspection()
         val snapshot = back.removeLast()
         val page = snapshot.page
         failedAppend = false
@@ -56,6 +78,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         if (!refresh && _state.value.loading && _state.value.target == url) return
         if (!refresh && !append && !_state.value.loading && _state.value.error == null && old?.url == url) return
         if (append && (_state.value.loading || url in visitedPages || old == null || !sameListing(old.url, url))) return
+        if (!append) cancelScriptInspection()
         failedAppend = append
         pendingRemember = remember
         request?.cancel()
