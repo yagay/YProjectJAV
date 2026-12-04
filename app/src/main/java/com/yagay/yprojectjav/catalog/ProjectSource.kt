@@ -34,6 +34,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
     fun searchWithin(current: String?, query: String): String {
         val previous = current?.toHttpUrlOrNull()?.takeIf { isAllowed(current) && it.encodedPath == "/" }
         val builder = (previous ?: home.toHttpUrl()).newBuilder()
+        previous?.queryParameterNames?.filter(::privateParameter)?.forEach { builder.removeAllQueryParameters(it) }
         listOf("page", "p", "pageNumber", "searchTerm").forEach { builder.removeAllQueryParameters(it) }
         if (query.isNotBlank()) builder.addQueryParameter("searchTerm", query.trim())
         return builder.build().toString()
@@ -44,10 +45,11 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         val action = form.action.toHttpUrl()
         val context = form.contextUrl.toHttpUrlOrNull()?.takeIf { isAllowed(form.contextUrl) && it.host == action.host && it.encodedPath == action.encodedPath }
         val builder = action.newBuilder()
-        context?.queryParameterNames?.filter { name -> (name == "searchTerm" || name in form.preserveKeys) && name !in action.queryParameterNames }?.forEach { key -> context.queryParameterValues(key).forEach { builder.addQueryParameter(key, it) } }
+        action.queryParameterNames.filter(::privateParameter).forEach { builder.removeAllQueryParameters(it) }
+        context?.queryParameterNames?.filter { name -> !privateParameter(name) && (name == "searchTerm" || name in form.preserveKeys) && name !in action.queryParameterNames }?.forEach { key -> context.queryParameterValues(key).forEach { builder.addQueryParameter(key, it) } }
         (form.hidden.keys + form.fields.map { it.key } + listOf("page", "p", "pageNumber")).forEach { builder.removeAllQueryParameters(it) }
-        form.hidden.forEach { (key, value) -> builder.addQueryParameter(key, value) }
-        form.fields.forEach { field ->
+        form.hidden.filterKeys { !privateParameter(it) }.forEach { (key, value) -> builder.addQueryParameter(key, value) }
+        form.fields.filterNot { privateParameter(it.key) }.forEach { field ->
             val values = selected[field.key] ?: field.selected
             val safe = if (field.text) values.take(1) else values.filter { value -> field.options.any { it.value == value } }
             (if (field.multiple) safe else safe.take(1)).filter { it.isNotEmpty() || (!field.text && field.options.any { option -> option.value.isEmpty() }) }
@@ -151,6 +153,12 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
     }
 
     companion object {
+        private fun privateParameter(name: String): Boolean {
+            val normalized = name.lowercase().replace(Regex("[^a-z0-9]"), "")
+            return normalized in setOf("email", "password", "passwd", "phone", "tel", "message", "feedback", "captcha", "session", "sessionid", "sid", "authorization", "cookie", "apikey", "secret") ||
+                normalized.contains("token") || normalized.contains("csrf")
+        }
+
         fun isAllowed(value: String): Boolean {
             val url = value.toHttpUrlOrNull() ?: return false
             return url.isHttps && url.host in setOf("projectjav.com", "www.projectjav.com") &&
@@ -370,7 +378,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     fields += Filter(key, key, options, elements.first().attr("type").equals("checkbox", true), current.ifEmpty { checked }, defaults = emptySet())
                 }
             val hidden = root.select("input[type=hidden][name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.associate { it.attr("name") to it.attr("value") }
-                .filterKeys { !it.contains("token", true) && !it.contains("csrf", true) }
+                .filterKeys { !privateParameter(it) }
             root.select("textarea[name]:not([disabled])").filter { it.closest("fieldset[disabled]") == null }.forEach { field -> fields += Filter(field.attr("name"), label(field), emptyList(), false, setOf(url.toHttpUrl().queryParameter(field.attr("name")) ?: field.text()), true, emptySet()) }
             val unique = fields.distinctBy { it.key }
             return if (unique.isEmpty()) null else FilterForm(action, unique, hidden, root.attr("aria-label").ifBlank { root.id() }.ifBlank { unique.joinToString(" / ") { it.label }.take(100) }, contextUrl = url)

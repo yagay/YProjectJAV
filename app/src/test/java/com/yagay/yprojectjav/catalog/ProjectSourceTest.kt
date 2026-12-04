@@ -40,6 +40,31 @@ class ProjectSourceTest {
         assertFalse(source.searchWithin("https://projectjav.com/tag/example", "new").contains("/tag/"))
     }
 
+    @Test fun searchDoesNotCarryPrivateParametersFromCurrentAddress() {
+        val url = ProjectSource().searchWithin("https://projectjav.com/?sort=old&session_id=secret&access_token=private&email=user%40example.org", "example")
+        assertTrue(url.contains("sort=old"))
+        assertFalse(url.contains("session_id"))
+        assertFalse(url.contains("access_token"))
+        assertFalse(url.contains("email="))
+    }
+
+    @Test fun applyDoesNotSubmitPrivateFieldsFromActionContextOrHiddenControls() {
+        val form = FilterForm(
+            action = "https://projectjav.com/?auth_token=private",
+            fields = listOf(Filter("sort", "Sort", listOf(Option("Recent", "recent")), false, setOf("recent"))),
+            hidden = mapOf("session" to "private", "mode" to "list"),
+            contextUrl = "https://projectjav.com/?email=user%40example.org&searchTerm=example",
+            preserveKeys = setOf("email")
+        )
+        val result = ProjectSource().apply(form, emptyMap())
+        assertTrue(result.contains("sort=recent"))
+        assertTrue(result.contains("mode=list"))
+        assertTrue(result.contains("searchTerm=example"))
+        assertFalse(result.contains("auth_token"))
+        assertFalse(result.contains("session="))
+        assertFalse(result.contains("email="))
+    }
+
     @Test fun discoversLinksOutsideKnownCardAndEmptyControls() {
         val url = "https://projectjav.com/"
         val html = """<main><div class="video-item"><h3><a href="/movie/sample-1">First entry</a></h3></div><article><a href="/movie/sample-2">Second entry</a></article><a href="/movie/sample-3">Third entry</a></main><form action="/"><select name="lookup" aria-label="Lookup"></select><input name="searchTerm"/></form>"""
