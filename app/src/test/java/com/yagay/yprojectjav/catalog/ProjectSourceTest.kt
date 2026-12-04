@@ -83,6 +83,28 @@ class ProjectSourceTest {
         assertEquals(listOf("A", "B"), page.popularTags.map { it.label })
         assertEquals(listOf("2", "12"), page.numberedPages().map { it.label })
     }
+    @Test fun associatesMagnetRowsWithTheCorrectEntry() {
+        val base = "https://projectjav.com/"
+        val a = "magnet:?xt=urn:btih:" + "1".repeat(40)
+        val b = "magnet:?xt=urn:btih:" + "2".repeat(40)
+        val html = """<div class="video-item"><h3><a href="/movie/sample-1">Sample one</a></h3><table><tr><td><a href="$a&amp;dn=Example%20file">Magnet</a></td><td>1.2 GB</td><td>01/02/26</td></tr><tr><td><a href="$a">Duplicate</a></td></tr></table></div><div class="video-item"><h3><a href="/movie/sample-2">Sample two</a></h3><button data-magnet="$b">Copy</button></div>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, base), base)
+        assertEquals(2, page.entries.size)
+        val first = page.entries.first().magnets.single()
+        assertEquals("Example file", first.name)
+        assertEquals("1.2 GB", first.size)
+        assertEquals("01/02/26", first.date)
+        assertEquals(b, page.entries.last().magnets.single().uri)
+    }
+    @Test fun detailExcludesRelatedCardMagnets() {
+        val url = "https://projectjav.com/movie/sample-1"
+        val a = "magnet:?xt=urn:btih:" + "1".repeat(40)
+        val b = "magnet:?xt=urn:btih:" + "2".repeat(40)
+        val html = """<main><h1>Sample one</h1><table><tr><td><a href="$a">Main link</a></td></tr></table><div class="video-item"><a href="/movie/sample-2">Sample two</a><a href="$b">Related link</a></div></main>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(a, page.detail!!.magnets.single().uri)
+        assertEquals(b, page.entries.first { it.url.endsWith("sample-2") }.magnets.single().uri)
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

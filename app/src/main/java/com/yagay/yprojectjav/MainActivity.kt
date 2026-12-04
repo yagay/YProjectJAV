@@ -195,6 +195,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                                 if (detail.facts.isNotEmpty()) item { Text("基本资料", style = MaterialTheme.typography.titleMedium) }
                                 items(detail.facts.distinct()) { fact -> Text(fact, style = MaterialTheme.typography.bodyMedium) }
                                 if (page.description.isNotBlank()) item { HorizontalDivider(); Text("简介", style = MaterialTheme.typography.titleMedium); Text(page.description) }
+                                item { HorizontalDivider(); Text("磁力链接 (${detail.magnets.size})", style = MaterialTheme.typography.titleMedium) }
+                                if (detail.magnets.isEmpty()) item { Text("当前页面未解析到磁力链接", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                items(detail.magnets, key = { "magnet:" + it.identity }) { magnet -> MagnetRow(magnet) }
                                 val groups = detail.related.filter { it.isDirectory() }.distinctBy { it.url }.groupBy { ProjectSource.groupOf(it.url).orEmpty() }
                                 groups.forEach { (label, links) ->
                                     item { HorizontalDivider(); Text(label, style = MaterialTheme.typography.titleMedium) }
@@ -344,6 +347,30 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
             val facts = entry.facts.filterNot { it == entry.summary }.distinct()
             (if (full) facts else facts.take(2)).forEach { Text(it, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             if (!full) TextButton(onClick = toggle) { Text(if (favorite) "已收藏" else "收藏") }
+            if (entry.magnets.isNotEmpty()) {
+                var showMagnets by rememberSaveable(entry.url) { mutableStateOf(full) }
+                HorizontalDivider()
+                TextButton(onClick = { showMagnets = !showMagnets }) { Text("磁力链接 (${entry.magnets.size}) " + if (showMagnets) "▴" else "▾") }
+                if (showMagnets) entry.magnets.forEach { magnet -> MagnetRow(magnet, compact = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
+    val context = LocalContext.current
+    Surface(tonalElevation = if (compact) 0.dp else 1.dp, shape = MaterialTheme.shapes.small) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(magnet.name.ifBlank { magnet.identity.substringAfterLast(':').take(16) }, style = MaterialTheme.typography.bodyMedium, maxLines = if (compact) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                val metadata = listOf(magnet.size, magnet.date).filter { it.isNotBlank() }.joinToString(" · ")
+                if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
+            }) { Text("复制") }
         }
     }
 }

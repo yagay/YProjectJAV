@@ -150,7 +150,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 val title = clean(link.text()).ifEmpty { clean(link.attr("title")) }.ifEmpty { address.substringAfterLast('/') }
                 val extra = links.filter { it.safeHref() == address && it != link }.map { clean(it.text()) }.filter { it.isNotBlank() && it != title && !it.contains("more torrents", true) }.distinct()
                 val meta = (facts(card) + extra).distinct().take(12)
-                Entry(address, title, image(card), meta.firstOrNull().orEmpty(), meta, related(card, address))
+                Entry(address, title, image(card), meta.firstOrNull().orEmpty(), meta, related(card, address), MagnetParser.parse(card))
             }.distinctBy { it.url }
             val known = entries.map { it.url }.toSet()
             val linkedEntries = doc.select("main a[href], #content a[href], body a[href]").mapNotNull { link ->
@@ -183,7 +183,14 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     ?: doc.title()
                 val content = doc.selectFirst("main, #content, .movie-detail, .movie-details") ?: doc.body()
                 val cover = doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true }.orEmpty()
-                Entry(url, title, cover.ifBlank { image(content) }, "", facts(content), related(content, url))
+                val magnets = MagnetParser.parse(content) { node ->
+                    val card = node.closest(".video-item, article, .card")
+                    if (card == null || card == content) true else {
+                        val owners = card.select("a[href]").mapNotNull { a -> a.safeHref()?.takeIf(::isDetail) }.distinct()
+                        owners.isEmpty() || url in owners
+                    }
+                }
+                Entry(url, title, cover.ifBlank { image(content) }, "", facts(content), related(content, url), magnets)
             } else null
             val description = if (detail != null) doc.selectFirst(".movie-description, [itemprop=description], .synopsis")?.text()?.takeIf { it.isNotBlank() } ?: doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
             val navigation = anchors.filterNot { pages.any { p -> p.url == it.url } }

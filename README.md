@@ -39,3 +39,6 @@ The main screen uses the observed website order: catalogue header and ranking li
 
 ## Catalogue scrolling alignment
 Native catalogue controls now scroll together with the content rather than occupying a permanent fixed header. Explicit popular tags wrap across available width, and numbered navigation exposes available previous/next links. Saveable list state restores the catalogue position when returning to a route; the search keyboard action submits the query. Automatic pagination excludes the full-width header from its threshold. No new site endpoints were verified in this change.
+
+## Magnet metadata display
+Native list cards and detail pages now parse explicitly supplied magnet URIs from HTML and common data attributes. Inline table rows retain names, sizes and dates when present; duplicate hashes are merged within each entry. Related cards are kept separate. The original URI can be copied manually. Links are not persisted to the local favorites/history store, and no automatic downloading, torrent client or player is implemented. Selector structure was cross-checked against the public miyabi ProjectJav parser; tests use synthetic links, and live site/device coverage is unverified.
