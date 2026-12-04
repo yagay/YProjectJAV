@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class MainActivity : ComponentActivity() {
     private val vm by lazy { ViewModelProvider(this)[CatalogViewModel::class.java] }
     override fun onResume() { super.onResume(); vm.onAppResumed() }
+    override fun onPause() { vm.onAppPaused(); super.onPause() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

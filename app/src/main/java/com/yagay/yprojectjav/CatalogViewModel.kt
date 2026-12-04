@@ -23,8 +23,14 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private var mirrorJob: Job? = null
     private var hasResumed = false
     private var mirrorObserverRegistered = false
+    private var mirrorObserverJob:Job?=null
+    private var appResumed=false
     private val mirrorObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-        override fun onChange(selfChange:Boolean) { syncY115() }
+        override fun onChange(selfChange:Boolean) {
+            if(!appResumed)return
+            mirrorObserverJob?.cancel()
+            mirrorObserverJob=viewModelScope.launch { kotlinx.coroutines.delay(1000); if(appResumed)syncY115() }
+        }
     }
     private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean)
     private val back = ArrayDeque<NavigationSnapshot>()
@@ -108,7 +114,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         open(refreshAddress(s.browseRoot, s.page?.url, s.target, source.home), remember = false, refresh = true)
     }
+    fun onAppPaused(){appResumed=false;mirrorObserverJob?.cancel()}
     fun onAppResumed(){
+        appResumed=true
         val s=_y115.value
         if((!hasResumed&&s.startup)||(hasResumed&&s.resume))syncY115()
         hasResumed=true

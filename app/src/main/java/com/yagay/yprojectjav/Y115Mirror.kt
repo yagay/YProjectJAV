@@ -38,7 +38,6 @@ class Y115Mirror(context:Context){
     private val app=context.applicationContext
     private val prefs=app.getSharedPreferences("y115_mirror_v1",0)
     fun initial():Y115MirrorState=Y115MirrorState(
-        snapshot=read(),
         enabled=prefs.getBoolean("enabled",true),
         startup=prefs.getBoolean("startup",true),
         refresh=prefs.getBoolean("refresh",true),
@@ -55,16 +54,18 @@ class Y115Mirror(context:Context){
             val status=row.getString(1)
             if(status in STATUSES)entries[hash]=Y115Resource(status,row.getLong(2))
         }
-        Y115Snapshot(root.getString("version"),entries,root.getLong("syncedAt"),root.optLong("rebuiltAt"))
+        Y115Snapshot(root.getString("version"),entries,prefs.getLong("synced_at",root.getLong("syncedAt")),prefs.getLong("rebuilt_at",root.optLong("rebuiltAt")))
     }.getOrDefault(Y115Snapshot())
     private fun write(snapshot:Y115Snapshot){
         val array=JSONArray()
         snapshot.entries.forEach{(hash,entry)->array.put(JSONArray().put(hash).put(entry.status).put(entry.verifiedAt))}
         val root=JSONObject().put("version",snapshot.version).put("syncedAt",snapshot.syncedAt).put("rebuiltAt",snapshot.rebuiltAt).put("rows",array)
-        check(prefs.edit().putString("snapshot",root.toString()).commit()){"Cannot persist Y115 snapshot"}
+        check(prefs.edit().putString("snapshot",root.toString()).putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit()){"Cannot persist Y115 snapshot"}
     }
-    private fun clear(){prefs.edit().remove("snapshot").commit()}
-    fun synchronize(previous:Y115MirrorState):Y115MirrorState{
+    private fun clear(){prefs.edit().remove("snapshot").remove("synced_at").remove("rebuilt_at").commit()}
+    fun synchronize(current:Y115MirrorState):Y115MirrorState{
+        // Read the potentially large on-disk mirror on the caller\u0027s IO dispatcher, not during UI startup.
+        val previous=if(current.snapshot.version.isBlank())current.copy(snapshot=read()) else current
         val now=System.currentTimeMillis()
         val uri=URI.buildUpon().apply{if(previous.snapshot.version.isNotBlank())appendQueryParameter("version",previous.snapshot.version)}.build()
         return try{
@@ -95,7 +96,8 @@ class Y115Mirror(context:Context){
                     }
                     Y115Snapshot(version,entries,now,rebuilt)
                 }
-                write(snapshot)
+                if(state=="unchanged")check(prefs.edit().putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit())
+                else write(snapshot)
                 previous.copy(snapshot=snapshot,live=true,syncing=false,message=if(rebuilt==0L)"已同步；Y115 初始索引可能仍在建立" else "已同步")
             }?:previous.copy(live=false,syncing=false,message="无法读取 Y115 索引")
         }catch(e:Exception){
