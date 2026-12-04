@@ -8,26 +8,16 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,33 +72,24 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         }
     }
     BackHandler(back != BackDestination.NONE) { goBack() }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(when { tab == AppTab.DIRECTORY -> "分类"; tab == AppTab.FAVORITES -> "收藏"; tab == AppTab.PROFILE && personalPage == ProfilePage.HISTORY -> "浏览历史"; tab == AppTab.PROFILE && personalPage == ProfilePage.SETTINGS -> "设置"; tab == AppTab.PROFILE && personalPage == ProfilePage.DIAGNOSTICS -> "诊断"; tab == AppTab.PROFILE -> "我的"; detailOpen -> "作品详情"; ranking -> "排行榜"; else -> "YProjectJAV" }) },
-                navigationIcon = {
-                    if (tab == AppTab.BROWSE && state.canBack || tab == AppTab.PROFILE && personalPage != ProfilePage.HOME) IconButton(onClick = { goBack() }) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
-                },
-                actions = {
-                    if (tab == AppTab.BROWSE) Box {
-                        IconButton(onClick = { dialog = AppDialog.MENU }) { Icon(Icons.Default.MoreVert, contentDescription = "更多") }
-                        DropdownMenu(expanded = (dialog == AppDialog.MENU), onDismissRequest = { dialog = AppDialog.NONE }) {
-                            DropdownMenuItem(text = { Text("首页") }, onClick = { dialog = AppDialog.NONE; vm.home() })
-                            DropdownMenuItem(text = { Text("刷新") }, onClick = { dialog = AppDialog.NONE; vm.refresh() })
-                            DropdownMenuItem(text = { Text("接入诊断") }, onClick = { dialog = AppDialog.NONE; dialog = AppDialog.COVERAGE })
-                        }
-                    }
-                }
-            )
+    AppShell(
+        tab = tab,
+        title = when {
+            tab == AppTab.PROFILE -> personalPage.title
+            tab != AppTab.BROWSE -> tab.label
+            detailOpen -> "作品详情"
+            ranking -> "排行榜"
+            else -> "YProjectJAV"
         },
-        bottomBar = {
-            if (!detailOpen || tab != AppTab.BROWSE) NavigationBar {
-                val icons = listOf(Icons.Default.Home, Icons.Default.List, Icons.Default.Favorite, Icons.Default.Person)
-                AppTab.entries.forEachIndexed { i, destination ->
-                    NavigationBarItem(selected = tab == destination, onClick = { dialog = AppDialog.NONE; tab = destination }, icon = { Icon(icons[i], contentDescription = null) }, label = { Text(destination.label) })
-                }
-            }
-        }
+        showNavigation = !detailOpen || tab != AppTab.BROWSE,
+        canBack = tab == AppTab.BROWSE && state.canBack || tab == AppTab.PROFILE && personalPage != ProfilePage.HOME,
+        menuOpen = dialog == AppDialog.MENU,
+        onBack = { goBack() },
+        onMenu = { dialog = if (it) AppDialog.MENU else AppDialog.NONE },
+        onTab = { dialog = AppDialog.NONE; tab = it },
+        onHome = { dialog = AppDialog.NONE; vm.home() },
+        onRefresh = { dialog = AppDialog.NONE; vm.refresh() },
+        onCoverage = { dialog = AppDialog.COVERAGE }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
@@ -255,22 +236,32 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         TextButton(onClick = { dialog = AppDialog.CLEAR_HISTORY }) { Text("清除历史") }
                         EntryGrid(state.history, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
                     }
-                    ProfilePage.SETTINGS -> SettingsScreen(state, vm)
+                    ProfilePage.SETTINGS -> SettingsScreen(state, vm, onClearDirectory = { dialog = AppDialog.CLEAR_DIRECTORY })
                     ProfilePage.DIAGNOSTICS -> DiagnosticsScreen(state, vm, onCoverage = { dialog = AppDialog.COVERAGE }, exportReport = exportReport)
                 }
             }
         }
     }
-    if (dialog == AppDialog.CLEAR_HISTORY || dialog == AppDialog.CLEAR_SEARCH_HISTORY) {
-        val history = dialog == AppDialog.CLEAR_HISTORY
-        AlertDialog(onDismissRequest = { dialog = AppDialog.NONE },
-            title = { Text(if (history) "清除浏览历史？" else "清除搜索历史？") },
-            text = { Text("此操作不可撤销。") },
-            confirmButton = { TextButton(onClick = {
-                if (history) vm.clearHistory() else vm.clearSearchHistory()
+    if (dialog in setOf(AppDialog.CLEAR_HISTORY, AppDialog.CLEAR_SEARCH_HISTORY, AppDialog.CLEAR_DIRECTORY)) {
+        val target = dialog
+        ConfirmClearDialog(
+            title = when(target) {
+                AppDialog.CLEAR_HISTORY -> "清除浏览历史？"
+                AppDialog.CLEAR_SEARCH_HISTORY -> "清除搜索历史？"
+                else -> "清除已发现分类？"
+            },
+            message = if (target == AppDialog.CLEAR_DIRECTORY) "此操作只清除本地分类记录。" else "此操作不可撤销。",
+            onDismiss = { dialog = AppDialog.NONE },
+            onConfirm = {
+                when(target) {
+                    AppDialog.CLEAR_HISTORY -> vm.clearHistory()
+                    AppDialog.CLEAR_SEARCH_HISTORY -> vm.clearSearchHistory()
+                    AppDialog.CLEAR_DIRECTORY -> vm.clearDirectory()
+                    else -> Unit
+                }
                 dialog = AppDialog.NONE
-            }) { Text("清除") } },
-            dismissButton = { TextButton(onClick = { dialog = AppDialog.NONE }) { Text("取消") } })
+            }
+        )
     }
     val linkGroup = page?.linkFilters?.firstOrNull { it.kind.name == linkFilterKind }
     if (dialog == AppDialog.LINK_FILTER && linkGroup != null) {

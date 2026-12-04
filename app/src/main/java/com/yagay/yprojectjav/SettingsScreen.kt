@@ -4,14 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel) {
-    var clearDirectory by rememberSaveable { mutableStateOf(false) }
+internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirectory:()->Unit) {
     LazyColumn(contentPadding=PaddingValues(CatalogueSpacing.page),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item {
             SettingsGroup("外观") {
@@ -44,11 +42,8 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel) {
                 SettingsRow(if(state.cacheClearing)"正在清除网络缓存" else "清除网络缓存",
                     subtitle=state.cacheMessage,enabled=!state.loading&&!state.scriptLoading&&!state.cacheClearing,onClick=vm::clearCache)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                SettingsRow("清除已发现分类",onClick={clearDirectory=true})
+                SettingsRow("清除已发现分类",onClick=onClearDirectory)
             }
         }
     }
-    if(clearDirectory)AlertDialog(onDismissRequest={clearDirectory=false},title={Text("清除已发现分类？")},text={Text("此操作只清除本地分类记录。")},
-        confirmButton={TextButton(onClick={vm.clearDirectory();clearDirectory=false}){Text("清除")}},
-        dismissButton={TextButton(onClick={clearDirectory=false}){Text("取消")}})
 }

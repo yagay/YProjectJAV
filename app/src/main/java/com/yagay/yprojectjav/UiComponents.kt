@@ -19,7 +19,7 @@ internal fun SettingsGroup(title:String, content:@Composable ColumnScope.()->Uni
 
 @Composable
 internal fun SettingsRow(title:String,subtitle:String?=null,enabled:Boolean=true,onClick:(()->Unit)?=null,trailing:@Composable (()->Unit)?=null) {
-    val supporting: (@Composable ()->Unit)? = if(subtitle==null)null else {{Text(subtitle)}}
+    val supporting: (@Composable ()->Unit)? = subtitle?.let { value -> @Composable { Text(value) } }
     ListItem(headlineContent={Text(title,color=if(enabled)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha=0.38f))},
         supportingContent=supporting,trailingContent=trailing,
         colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),
@@ -64,4 +64,11 @@ internal fun ProfileScreen(historyCount:Int,onHistory:()->Unit,onSearchHistory:(
             }
         }
     }
+}
+
+@Composable
+internal fun ConfirmClearDialog(title:String,message:String,onDismiss:()->Unit,onConfirm:()->Unit) {
+    AlertDialog(onDismissRequest=onDismiss,title={Text(title)},text={Text(message)},
+        confirmButton={TextButton(onClick=onConfirm){Text("清除")}},
+        dismissButton={TextButton(onClick=onDismiss){Text("取消")}})
 }
