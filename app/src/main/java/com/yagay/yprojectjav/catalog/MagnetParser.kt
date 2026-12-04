@@ -16,19 +16,53 @@ object MagnetParser {
 
     private fun count(pattern: Regex, text: String): Int? = pattern.find(text)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
 
-    private fun rowVariant(row: Element): String {
-        val explicit = row.select(".torrent-type, .torrent-version, .magnet-type, .release-type, [data-torrent-type], [data-variant]").firstNotNullOfOrNull {
-            it.attr("data-torrent-type").ifBlank { it.attr("data-variant") }.ifBlank { it.text() }.trim().take(80).takeIf(String::isNotBlank)
+    private val magnetAttrs=listOf("href","data-magnet","data-magnet-url","data-clipboard-text")
+    private val variantFields=".torrent-type, .torrent-version, .magnet-type, .release-type, [data-torrent-type], [data-variant], [data-release-type]"
+    private val identitySelector="[href], [data-magnet], [data-magnet-url], [data-clipboard-text]"
+    private fun identity(node:Element):String? = magnetAttrs.firstNotNullOfOrNull{parseUri(node.attr(it))?.identity}
+        ?.let{Btih.normalize(it)?:it}
+
+    // Search only the smallest enclosing container belonging to one distinct resource.
+    // Do not borrow text from another row, a title, or the enclosing catalogue card.
+    private fun rowVariant(root:Element,node:Element,resourceIdentity:String):String {
+        val key=Btih.normalize(resourceIdentity)?:resourceIdentity
+        var candidate:Element?=node
+        var fallback=""
+        repeat(7){
+            val scope=candidate?:return fallback
+            if(scope==root&&scope!=node)return fallback
+            if(scope!=node&&scope.`is`(".video-item, article, .card, main, body, html, table, tbody, .torrent-list, .magnet-list"))return fallback
+            val resources=scope.select(identitySelector).asSequence().mapNotNull(::identity).distinct().take(2).toList()
+            if(resources.any{it!=key})return fallback
+            val fields=(listOf(scope)+scope.select(variantFields)).distinct()
+            val explicit=fields.flatMap{field->
+                listOf(field.attr("data-torrent-type"),field.attr("data-variant"),field.attr("data-release-type"))+
+                    (if(field.`is`(variantFields))listOf(field.text())else emptyList())
+            }.map{it.trim()}.filter{it.isNotBlank()&&it.length<=120}
+            if(explicit.any(VariantMetadata::qualified))return VariantMetadata.LABEL
+            fallback=fallback.ifBlank{explicit.firstOrNull().orEmpty().take(80)}
+            // Exact standalone label elements and accessible label attributes.
+            // Exclude names, headings, links to category pages, and unrelated nested cards.
+            val labels=(listOf(scope)+scope.select("span, small, label, b, strong, em, i, td, div, [aria-label], [title]")).distinct()
+            for(label in labels){
+                if(label.closest(".torrent-name,.torrent-title,.magnet-name,.file-name,.filename,h1,h2,h3,h4,h5,h6,[rel=tag],.category,.categories,.tags,.tag")!=null)continue
+                if(label.select("a[href]").any{a->a.attr("href").contains("/tag/")||a.attr("href").contains("/category/")})continue
+                if(listOf(label.ownText(),label.attr("aria-label"),label.attr("title"),
+                    label.text().takeIf{label.childrenSize()<=3&&label.select(identitySelector).none{identity(it)!=null}}.orEmpty()
+                ).any(VariantMetadata::qualified))return VariantMetadata.LABEL
+            }
+            val cells=scope.select("td")
+            val dateIndex=cells.indexOfLast{datePattern.containsMatchIn(it.text())}
+            if(dateIndex>=0){
+                val notes=cells.drop(dateIndex+1).filter{it.select("a[href], button, input").isEmpty()}
+                    .map{it.text().trim().trim('|').trim()}.filter{it.isNotBlank()&&it.length<=80&&!sizePattern.containsMatchIn(it)&&!seedsPattern.containsMatchIn(it)&&!peersPattern.containsMatchIn(it)&&!datePattern.containsMatchIn(it)}
+                if(notes.any(VariantMetadata::qualified))return VariantMetadata.LABEL
+                fallback=fallback.ifBlank{notes.joinToString(" · ").take(80)}
+            }
+            if(scope.`is`("tr,.torrent-row,.magnet-row"))return fallback
+            candidate=scope.parent()
         }
-        if (explicit != null) return explicit
-        // A separate note after a dated cell belongs to the row, not its filename.
-        val cells = row.select("td")
-        val dateIndex = cells.indexOfLast { datePattern.containsMatchIn(it.text()) }
-        if (dateIndex < 0) return ""
-        return cells.drop(dateIndex + 1).asSequence().filter { it.select("a[href], button, input").isEmpty() }
-            .map { it.text().trim().trim('|').trim() }
-            .filter { it.isNotBlank() && it.length <= 80 && !sizePattern.containsMatchIn(it) && !seedsPattern.containsMatchIn(it) && !peersPattern.containsMatchIn(it) && !datePattern.containsMatchIn(it) }
-            .joinToString(" · ").take(80)
+        return fallback
     }
 
     private fun decode(value: String) = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
@@ -86,12 +120,12 @@ object MagnetParser {
             val date = datePattern.find(text)?.value.orEmpty()
             val name = magnet.name.ifBlank { explicitName(row, node).orEmpty() }
             val priority = when { magnet.name.isNotBlank() -> 2; name.isNotBlank() -> 1; else -> 0 }
-            val item = magnet.copy(name = name, size = size, date = date, seeds = count(seedsPattern, text), peers = count(peersPattern, text), variant = rowVariant(row))
+            val item = magnet.copy(name = name, size = size, date = date, seeds = count(seedsPattern, text), peers = count(peersPattern, text), variant = rowVariant(root,node,magnet.identity))
             val old = result[item.identity]
             val oldPriority = namePriorities[item.identity] ?: -1
             result[item.identity] = if (old == null) item else {
                 val preferred = if (priority > oldPriority) item else old
-                preferred.copy(size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date }, seeds = old.seeds ?: item.seeds, peers = old.peers ?: item.peers, variant = old.variant.ifBlank { item.variant })
+                preferred.copy(size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date }, seeds = old.seeds ?: item.seeds, peers = old.peers ?: item.peers, variant = VariantMetadata.prefer(old.variant,item.variant))
             }
             namePriorities[item.identity] = maxOf(priority, oldPriority)
         }

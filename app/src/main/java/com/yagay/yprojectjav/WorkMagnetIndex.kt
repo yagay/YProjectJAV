@@ -6,6 +6,7 @@ import com.yagay.yprojectjav.catalog.Btih
 import com.yagay.yprojectjav.catalog.Entry
 import com.yagay.yprojectjav.catalog.MagnetItem
 import com.yagay.yprojectjav.catalog.ProjectSource
+import com.yagay.yprojectjav.catalog.VariantMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,19 +20,8 @@ internal object WorkMagnetPolicy {
         if(!path.startsWith("/movie/")||path.removePrefix("/movie/").isBlank())return null
         return path
     }
-    const val VARIANT_LABEL="AI DECENSORED"
-    private val invisible=Regex("[\\p{Cf}]")
-    private val spaces=Regex("[\\s\\p{Z}]+")
-    private val separators=Regex("[·•|/;,，；、\\n\\r]+")
-    private val explicitAliases=setOf("AI DECENSORED","AI DECENSONRED")
-    // Only normalize explicit magnet-row metadata, never titles or filenames.
-    fun isQualifiedVariant(variant:String):Boolean{
-        val normalized=java.text.Normalizer.normalize(variant,java.text.Normalizer.Form.NFKC)
-            .replace(invisible,"")
-        return normalized.split(separators).any{
-            it.replace(spaces," ").trim().uppercase(java.util.Locale.ROOT) in explicitAliases
-        }
-    }
+    const val VARIANT_LABEL=VariantMetadata.LABEL
+    fun isQualifiedVariant(variant:String):Boolean=VariantMetadata.qualified(variant)
     fun variantReason(value:String):String=when{
         value.isBlank()->"absent"
         isQualifiedVariant(value)->"recognized"
@@ -40,8 +30,8 @@ internal object WorkMagnetPolicy {
     data class RowStatus(val variant:Boolean,val ownership:String?){
         val qualifiedOwned:Boolean get()=variant&&ownership!=null
     }
-    fun rowStatus(magnet:MagnetItem,mirror:Y115MirrorState,now:Long=System.currentTimeMillis())=
-        RowStatus(isQualifiedVariant(magnet.variant),mirror.status(magnet.identity,now))
+    fun rowStatus(magnet:MagnetItem,mirror:Y115MirrorState,now:Long=System.currentTimeMillis(),knownHashes:Set<String> = emptySet())=
+        RowStatus(isQualifiedVariant(magnet.variant)||Btih.normalize(magnet.identity) in knownHashes,mirror.status(magnet.identity,now))
 
     // Prefer explicit variant metadata on either observation of the same canonical hash.
     fun mergeMagnetRows(primary:List<MagnetItem>,previous:List<MagnetItem>):List<MagnetItem>{
@@ -50,11 +40,7 @@ internal object WorkMagnetPolicy {
             val hash=Btih.normalize(item.identity)?:item.identity
             val old=rows[hash]
             rows[hash]=if(old==null)item else old.copy(
-                variant=when{
-                    isQualifiedVariant(old.variant)->old.variant
-                    isQualifiedVariant(item.variant)->item.variant
-                    else->old.variant.ifBlank{item.variant}
-                }
+                variant=VariantMetadata.prefer(old.variant,item.variant)
             )
         }
         return rows.values.toList()
@@ -90,7 +76,7 @@ internal object WorkMagnetPolicy {
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.
         // Both conditions must belong to the same hash, not two magnets on the same work.
-        return entry.magnets.any{rowStatus(it,mirror,now).qualifiedOwned} ||
+        return entry.magnets.any{rowStatus(it,mirror,now,known[key].orEmpty()).qualifiedOwned} ||
             known[key].orEmpty().any{mirror.status(it,now)!=null}
     }
 }
@@ -130,7 +116,8 @@ internal class WorkMagnetIndex(context:Context){
         if(changed.isEmpty())return
         val editor=prefs.edit()
         changed.forEach{(key,hashes)->editor.putStringSet(key,hashes)}
-        editor.apply()
+        val persisted=editor.commit()
+        if(!persisted)AppDiagnostics.event("work_index.persist_failed")
         _hashes.value=_hashes.value+changed
         AppDiagnostics.event("work_index.record","changed" to changed.size,"works" to _hashes.value.size)
     }
