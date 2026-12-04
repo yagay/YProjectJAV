@@ -49,15 +49,7 @@ import com.yagay.yprojectjav.catalog.*
 fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val page = state.page
-    val exportContext = LocalContext.current
-    var exportText by remember { mutableStateOf("") }
-    val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) {
-            val result = runCatching { exportContext.contentResolver.openOutputStream(uri)?.use { it.write(exportText.toByteArray(Charsets.UTF_8)) } ?: error("No output stream") }
-            Toast.makeText(exportContext, if (result.isSuccess) "诊断已保存" else "诊断保存失败", Toast.LENGTH_SHORT).show()
-        }
-        exportText = ""
-    }
+    val exportReport = rememberReportExporter()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
@@ -271,37 +263,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         TextButton(onClick = vm::clearHistory) { Text("清除历史") }
                         EntryGrid(state.history, state, { tab = 0; vm.open(it.url) }, vm::toggle)
                     }
-                    2 -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                        item { Text("显示", style = MaterialTheme.typography.titleMedium) }
-                        item { Text("主题", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
-                        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("跟随系统", "浅色", "深色").forEachIndexed { mode, label -> FilterChip(selected = state.themeMode == mode, onClick = { vm.themeMode(mode) }, label = { Text(label) }) } } }
-                        item { Text("列表列数", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
-                        item { Row { (1..3).forEach { n -> FilterChip(selected = n == state.columns, onClick = { vm.columns(n) }, label = { Text("${n}列") }, modifier = Modifier.padding(end = 8.dp)) } } }
-                        item { ListItem(headlineContent = { Text("自动加载下一页") }, trailingContent = { Switch(checked = state.autoPage, onCheckedChange = vm::autoPage) }) }
-                        item { HorizontalDivider(); Text("存储", style = MaterialTheme.typography.titleMedium); TextButton(onClick = vm::clearCache, enabled = !state.loading && !state.scriptLoading && !state.cacheClearing) { Text(if (state.cacheClearing) "正在清除网络缓存" else "清除网络缓存") }; state.cacheMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }; TextButton(onClick = vm::clearDirectory) { Text("清除已发现分类") } }
-                    }
-                    3 -> {
-                        val context = LocalContext.current
-                        LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                            item { TextButton(onClick = { coverageOpen = true }) { Text("网页接入情况") } }
-                            item { ListItem(headlineContent = { Text("导出网页结构诊断") }, supportingContent = { Text("仅保存控件结构，不包含搜索内容、账号或网页正文") }, modifier = Modifier.clickable(enabled = !page?.inspection.isNullOrBlank()) {
-                                exportText = page?.inspection.orEmpty()
-                                reportLauncher.launch("YProjectJAV-structure.txt")
-                            }) }
-                            item { ListItem(headlineContent = { Text("分析公开 JavaScript") }, supportingContent = { Text(if (state.scriptLoading) "正在读取公开脚本…" else "仅静态分析，不执行脚本或请求候选接口") }, trailingContent = { if (state.scriptLoading) TextButton(onClick = vm::cancelScriptInspection) { Text("取消") } }, modifier = Modifier.clickable(enabled = page != null && !state.scriptLoading) { vm.inspectScripts() }) }
-                            if (state.scriptReport.isNotBlank()) item {
-                                ListItem(headlineContent = { Text("导出接口分析报告") }, supportingContent = { Text("V3 · 控件归属、候选声明及语法统计，不包含参数值") }, modifier = Modifier.clickable {
-                                    exportText = state.scriptReport
-                                    reportLauncher.launch("YProjectJAV-interface-report.txt")
-                                })
-                            }
-                            item { TextButton(onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("YProjectJAV diagnostics", state.diagnostics.joinToString("\n")))
-                            }) { Text("复制日志") } }
-                            items(state.diagnostics.reversed()) { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
-                        }
-                    }
+                    2 -> SettingsScreen(state, vm)
+                    3 -> DiagnosticsScreen(state, vm, onCoverage = { coverageOpen = true }, exportReport = exportReport)
                 }
             }
         }
