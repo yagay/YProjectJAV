@@ -361,31 +361,40 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
-    Surface(tonalElevation = if (compact) 0.dp else 1.dp, shape = MaterialTheme.shapes.small) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(magnet.name.ifBlank { "未提供文件名称" }, style = MaterialTheme.typography.bodyMedium)
-            val metadata = listOf(magnet.size, magnet.date).filter { it.isNotBlank() }.joinToString(" · ")
-            if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
-                }) { Text("复制") }
-                TextButton(onClick = {
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnet.uri))
-                        context.startActivity(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "没有支持磁力链接的应用，请先复制链接", Toast.LENGTH_LONG).show()
-                    } catch (_: SecurityException) {
-                        Toast.makeText(context, "无法打开此链接，请复制后手动打开", Toast.LENGTH_LONG).show()
-                    }
-                }) { Text("打开") }
-            }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(magnet.size.ifBlank { "—" }, style = MaterialTheme.typography.labelMedium)
+            magnet.seeds?.let { Text("S: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+            magnet.peers?.let { Text("L: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (magnet.date.isNotBlank()) Text(magnet.date, style = MaterialTheme.typography.labelMedium)
+            if (magnet.variant.isNotBlank()) Text(magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
+        if (magnet.name.isNotBlank()) Text(magnet.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Magnet", magnet.uri))
+            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("复制") }
+            TextButton(onClick = {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnet.uri))
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "没有支持磁力链接的应用，请先复制链接", Toast.LENGTH_LONG).show()
+                } catch (_: SecurityException) {
+                    Toast.makeText(context, "无法打开此链接，请复制后手动打开", Toast.LENGTH_LONG).show()
+                }
+            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("打开") }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

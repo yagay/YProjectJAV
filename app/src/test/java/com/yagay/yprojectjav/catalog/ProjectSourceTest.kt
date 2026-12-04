@@ -146,6 +146,25 @@ class ProjectSourceTest {
         assertTrue(item.uri.contains("dn=Actual"))
     }
 
+    @Test fun parsesCompactTorrentRowStatisticsSeparatelyFromName() {
+        val uri = "magnet:?xt=urn:btih:" + "f".repeat(40)
+        val html = """<table><tr><td><a href="$uri">Magnet</a></td><td>3.2gb</td><td>S: 50</td><td>L: 22</td><td>03/12/26</td><td>Example edition</td></tr></table>"""
+        val item = MagnetParser.parse(Jsoup.parse(html)).single()
+        assertEquals("3.2gb", item.size)
+        assertEquals(50, item.seeds)
+        assertEquals(22, item.peers)
+        assertEquals("03/12/26", item.date)
+        assertEquals("Example edition", item.variant)
+        assertEquals("", item.name)
+    }
+    @Test fun preservesMissingAndZeroStatistics() {
+        val uri = "magnet:?xt=urn:btih:" + "a".repeat(40)
+        val html = """<table><tr><td><a href="$uri">Magnet</a></td><td>S: 0</td></tr></table>"""
+        val item = MagnetParser.parse(Jsoup.parse(html)).single()
+        assertEquals(0, item.seeds)
+        assertNull(item.peers)
+        assertEquals("", item.variant)
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

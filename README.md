@@ -48,3 +48,6 @@ Prefer explicit visible filename fields or meaningful row/link labels, with deco
 
 ## Strict magnet filename precedence
 The decoded URI dn is authoritative when usable. Only explicitly named filename fields are fallback candidates; arbitrary cells, action labels, generic data-name and category/label links are no longer used. Duplicate entries prefer the strongest name source while retaining size/date. Missing names remain missing. Regression fixtures cover category confusion and duplicate name precedence. Live page filename coverage remains unverified.
+
+## Compact source-style metadata rows
+The current public homepage text exposes size, S/L statistics, date and an optional row edition marker. Native rows now present those fields first, with filename only when explicitly known, and retain existing manual actions. Missing counts remain null, zero remains zero, and row edition markers are separate from filenames. Synthetic tests cover these cases. Exact live DOM edition selectors and on-device layout remain unverified.

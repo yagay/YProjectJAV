@@ -11,6 +11,26 @@ object MagnetParser {
     private val sizePattern = Regex("(?i)\\b\\d+(?:[.,]\\d+)?\\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|bytes)\\b")
     private val datePattern = Regex("\\b(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{2,4})\\b")
 
+    private val seedsPattern = Regex("(?i)\\bS(?:eeds?|eeders?)?\\s*:\\s*([0-9][0-9,]*)")
+    private val peersPattern = Regex("(?i)\\bL(?:eechers?)?\\s*:\\s*([0-9][0-9,]*)")
+
+    private fun count(pattern: Regex, text: String): Int? = pattern.find(text)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+
+    private fun rowVariant(row: Element): String {
+        val explicit = row.select(".torrent-type, .torrent-version, .magnet-type, .release-type, [data-torrent-type], [data-variant]").firstNotNullOfOrNull {
+            it.attr("data-torrent-type").ifBlank { it.attr("data-variant") }.ifBlank { it.text() }.trim().take(80).takeIf(String::isNotBlank)
+        }
+        if (explicit != null) return explicit
+        // A separate note after a dated cell belongs to the row, not its filename.
+        val cells = row.select("td")
+        val dateIndex = cells.indexOfLast { datePattern.containsMatchIn(it.text()) }
+        if (dateIndex < 0) return ""
+        return cells.drop(dateIndex + 1).asSequence().filter { it.select("a[href], button, input").isEmpty() }
+            .map { it.text().trim().trim('|').trim() }
+            .filter { it.isNotBlank() && it.length <= 80 && !sizePattern.containsMatchIn(it) && !seedsPattern.containsMatchIn(it) && !peersPattern.containsMatchIn(it) && !datePattern.containsMatchIn(it) }
+            .joinToString(" · ").take(80)
+    }
+
     private fun decode(value: String) = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 
     private fun validName(raw: String): String? {
@@ -66,12 +86,12 @@ object MagnetParser {
             val date = datePattern.find(text)?.value.orEmpty()
             val name = magnet.name.ifBlank { explicitName(row, node).orEmpty() }
             val priority = when { magnet.name.isNotBlank() -> 2; name.isNotBlank() -> 1; else -> 0 }
-            val item = magnet.copy(name = name, size = size, date = date)
+            val item = magnet.copy(name = name, size = size, date = date, seeds = count(seedsPattern, text), peers = count(peersPattern, text), variant = rowVariant(row))
             val old = result[item.identity]
             val oldPriority = namePriorities[item.identity] ?: -1
             result[item.identity] = if (old == null) item else {
                 val preferred = if (priority > oldPriority) item else old
-                preferred.copy(size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date })
+                preferred.copy(size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date }, seeds = old.seeds ?: item.seeds, peers = old.peers ?: item.peers, variant = old.variant.ifBlank { item.variant })
             }
             namePriorities[item.identity] = maxOf(priority, oldPriority)
         }

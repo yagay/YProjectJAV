@@ -1,7 +1,7 @@
 package com.yagay.yprojectjav.catalog
 
 data class Entry(val url: String, val title: String, val image: String = "", val summary: String = "", val facts: List<String> = emptyList(), val related: List<NavLink> = emptyList(), val magnets: List<MagnetItem> = emptyList())
-data class MagnetItem(val uri: String, val identity: String, val name: String, val size: String = "", val date: String = "")
+data class MagnetItem(val uri: String, val identity: String, val name: String, val size: String = "", val date: String = "", val seeds: Int? = null, val peers: Int? = null, val variant: String = "")
 data class NavLink(val label: String, val url: String)
 data class NavGroup(val label: String, val links: List<NavLink>)
 data class Option(val label: String, val value: String, val group: String = "")
