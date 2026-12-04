@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun BrowseApp(vm: CatalogViewModel = viewModel()) {
+fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,restorePopup:()->Unit={}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val page = state.page
     val exportReport = rememberReportExporter()
@@ -105,6 +105,14 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         onCoverage = { dialog = AppDialog.COVERAGE }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if(popupMinimized){
+                Surface(color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().clickable(onClick=restorePopup)){
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text("115 · 磁力窗口已折叠",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                        TextButton(onClick=restorePopup){Text("展开")}
+                    }
+                }
+            }
             when (tab) {
                 AppTab.BROWSE -> {
                     val mirror=LocalY115Mirror.current
