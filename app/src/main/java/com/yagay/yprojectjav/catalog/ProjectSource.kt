@@ -77,15 +77,15 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     response.use {
                         if (it.code in 300..399) HtmlReply(it.code, it.header("Location"), null)
                         else {
-                            check(it.isSuccessful) { "HTTP ${it.code}; retry later" }
-                            val body = it.body ?: error("Empty response")
+                            if (!it.isSuccessful) throw HttpFailure(it.code)
+                            val body = it.body ?: throw ResponseFailure(FailureKind.INVALID_RESPONSE)
                             if (scriptOnly) {
                                 val type = body.contentType()?.toString().orEmpty().lowercase()
                                 check("javascript" in type || "ecmascript" in type || type.startsWith("text/plain")) { "Unexpected script content type" }
                             }
                             val stream = body.source()
                             stream.request(maxBytes + 1)
-                            check(stream.buffer.size <= maxBytes) { "Response exceeds byte limit" }
+                            if (stream.buffer.size > maxBytes) throw ResponseFailure(FailureKind.INVALID_RESPONSE)
                             HtmlReply(it.code, null, stream.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
                         }
                     }
@@ -101,22 +101,22 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
         val seen = mutableSetOf<String>()
         repeat(5) {
             ensureActive()
-            check(seen.add(current)) { "Redirect loop" }
+            if (!seen.add(current)) throw ResponseFailure(FailureKind.INVALID_RESPONSE)
             val request = Request.Builder().url(current).header("Accept", "text/html,application/xhtml+xml").apply { if (refresh) cacheControl(CacheControl.FORCE_NETWORK) }.build()
             val reply = requestHtml(request)
             ensureActive()
             if (reply.code in 300..399) {
                 val redirect = current.toHttpUrl().resolve(reply.location ?: error("Missing redirect"))?.toString() ?: error("Invalid redirect")
-                require(isAllowed(redirect)) { "External redirect blocked" }
+                if (!isAllowed(redirect)) throw ResponseFailure(FailureKind.SECURITY)
                 current = redirect
             } else {
                 val doc = Jsoup.parse(reply.html ?: error("Empty response"), current)
-                check(!doc.title().contains("Just a moment", true)) { "Website challenge; no bypass attempted" }
+                if (doc.title().contains("Just a moment", true)) throw ResponseFailure(FailureKind.RESTRICTED)
                 ensureActive()
                 return@withContext parse(doc, current)
             }
         }
-        error("Too many redirects")
+        throw ResponseFailure(FailureKind.INVALID_RESPONSE)
     }
 
     suspend fun inspectScripts(page: CatalogPage): String = withContext(Dispatchers.IO) {

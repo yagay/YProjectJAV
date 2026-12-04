@@ -142,8 +142,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 coroutineContext.ensureActive()
-                _state.value = _state.value.copy(loading = false, appendLoading = false, error = e.message ?: "Load failed")
-                log("ERROR ${e.javaClass.simpleName}")
+                val failure = networkFailure(e)
+                _state.value = _state.value.copy(loading = false, appendLoading = false, error = failure.message)
+                log("ERROR " + failure.kind.name + " " + e.javaClass.simpleName)
             }
         }
     }
