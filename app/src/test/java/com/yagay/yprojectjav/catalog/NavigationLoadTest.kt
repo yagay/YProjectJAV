@@ -10,6 +10,18 @@ class NavigationLoadTest {
         assertFalse(isDuplicateLoad(true, "https://example.org/page", "https://example.org/other"))
     }
 
+    @Test fun failedLoadRetainsOriginalNavigationIntent() {
+        val load = LoadIntent("https://example.org/page", append = true, remember = false, refresh = false)
+        assertEquals(LoadIntent("https://example.org/page", true, false, true), load.forRetry())
+    }
+
+    @Test fun connectionNoticeDistinguishesUnknownAndUnvalidatedNetworks() {
+        assertNull(connectionNotice(null, false))
+        assertNull(connectionNotice(true, false))
+        assertTrue(connectionNotice(false, false)!!.contains("网络"))
+        assertTrue(connectionNotice(true, true)!!.contains("重试"))
+    }
+
     @Test fun pendingNavigationIsCancelledBeforePoppingHistory() {
         assertTrue(shouldCancelNavigation("https://example.org/current", "https://example.org/next", false, true))
         assertFalse(shouldCancelNavigation("https://example.org/current", "https://example.org/next", true, true))

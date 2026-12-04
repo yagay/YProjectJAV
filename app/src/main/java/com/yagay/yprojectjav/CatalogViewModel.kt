@@ -1,6 +1,9 @@
 package com.yagay.yprojectjav
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yagay.yprojectjav.catalog.*
@@ -11,7 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "", val pendingNavigation: Boolean = false, val cacheClearing: Boolean = false, val cacheMessage: String? = null)
+data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "", val pendingNavigation: Boolean = false, val cacheClearing: Boolean = false, val cacheMessage: String? = null, val networkValidated: Boolean? = null)
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
@@ -19,12 +22,39 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val back = ArrayDeque<NavigationSnapshot>()
     private var request: Job? = null
     private var inspectionJob: Job? = null
-    private var failedAppend = false
-    private var pendingRemember = false
+    private var activeLoad: LoadIntent? = null
     private val visitedPages = mutableSetOf<String>()
     private val _state = MutableStateFlow(BrowseState(favorites = store.read("favorites"), history = store.read("history"), columns = store.columns(), searchHistory = store.searchHistory(), directory = store.directory(), autoPage = store.autoPage(), themeMode = store.themeMode()))
     val state = _state.asStateFlow()
-    init { open(source.home, remember = false) }
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private var callbackRegistered = false
+    private fun updateConnection() {
+        viewModelScope.launch {
+            val validated = runCatching {
+                connectivity?.let { manager ->
+                    manager.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                }
+            }.getOrNull()
+            _state.value = _state.value.copy(networkValidated = validated)
+        }
+    }
+    private val connectionCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { updateConnection() }
+        override fun onLost(network: Network) { updateConnection() }
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) { updateConnection() }
+    }
+    init {
+        callbackRegistered = runCatching {
+            connectivity?.let { it.registerDefaultNetworkCallback(connectionCallback); true } ?: false
+        }.getOrDefault(false)
+        updateConnection()
+        open(source.home, remember = false)
+    }
+    override fun onCleared() {
+        if (callbackRegistered) runCatching { connectivity?.unregisterNetworkCallback(connectionCallback) }
+        super.onCleared()
+    }
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
     fun inspectScripts() {
         val page = _state.value.page ?: return
@@ -39,6 +69,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 log("SCRIPT inspection completed")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
+                coroutineContext.ensureActive()
                 _state.value = _state.value.copy(scriptLoading = false, scriptReport = "Script inspection failed: " + e.javaClass.simpleName)
             }
         }
@@ -69,15 +100,15 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() {
         val s = _state.value
         if (s.error == null) { refresh(); return }
-        open(s.target.ifBlank { source.home }, append = failedAppend, remember = pendingRemember, refresh = true)
+        val load = activeLoad?.forRetry() ?: return
+        open(load.url, append = load.append, remember = load.remember, refresh = load.refresh)
     }
     fun back() {
         val current = _state.value
         if (current.pendingNavigation && current.page != null) {
             request?.cancel()
             cancelScriptInspection()
-            failedAppend = false
-            pendingRemember = false
+            activeLoad = null
             _state.value = _state.value.copy(loading = false, appendLoading = false, error = null,
                 target = current.page.url, pendingNavigation = false, canBack = back.isNotEmpty())
             return
@@ -87,7 +118,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         cancelScriptInspection()
         val snapshot = back.removeLast()
         val page = snapshot.page
-        failedAppend = false
+        activeLoad = null
         visitedPages.clear()
         visitedPages.addAll(snapshot.visited)
         _state.value = _state.value.copy(page = page, loading = false, error = null, target = page.url, browseRoot = snapshot.root, canBack = back.isNotEmpty(), appendLoading = false, autoAppendBlocked = snapshot.autoAppendBlocked, pendingNavigation = false)
@@ -100,8 +131,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         if (!refresh && !append && !_state.value.loading && _state.value.error == null && old?.url == url) return
         if (append && (_state.value.loading || url in visitedPages || old == null || !sameListing(old.url, url))) return
         if (!append) cancelScriptInspection()
-        failedAppend = append
-        pendingRemember = remember
+        activeLoad = LoadIntent(url, append, remember, refresh)
         request?.cancel()
         val pending = shouldCancelNavigation(old?.url, url, append, remember)
         _state.value = _state.value.copy(loading = true, error = null, target = url, appendLoading = append, pendingNavigation = pending, canBack = back.isNotEmpty() || pending)
@@ -139,7 +169,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (result.controlDiagnostics.isNotEmpty()) result.controlDiagnostics.forEach { log("CONTROL ${it.kind}: ${it.label} — ${it.reason}") }
                 log("COVERAGE linkFilters=${result.linkFilters.size} rankingLinks=${result.navigation.count { ProjectSource.groupOf(it.url) == "排行榜" }}")
                 if (noProgress) log("PAGINATION no new records; automatic loading paused")
-                failedAppend = false
+                activeLoad = null
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 coroutineContext.ensureActive()

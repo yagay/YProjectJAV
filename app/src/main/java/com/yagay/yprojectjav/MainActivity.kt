@@ -214,6 +214,9 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         }
                     }
                     if (state.loading && !state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    connectionNotice(state.networkValidated, state.error != null)?.let { message ->
+                        Text(message, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     state.error?.let { message ->
                         Row(Modifier.padding(12.dp)) { Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.retry() }) { Text("重试") } }
                     }
