@@ -29,10 +29,10 @@ class Store(context: Context) {
 
     fun directory(): List<NavLink> = runCatching {
         val a = JSONArray(prefs.getString("directory", "[]") ?: "[]")
-        List(a.length()) { i -> a.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.filter { ProjectSource.isAllowed(it.url) }
+        List(a.length()) { i -> a.getJSONObject(i).let { NavLink(it.getString("label"), it.getString("url")) } }.let(::directoryLinks)
     }.getOrDefault(emptyList())
     fun saveDirectory(items: List<NavLink>) {
-        prefs.edit().putString("directory", JSONArray(items.distinctBy { it.url }.take(3000).map { JSONObject().put("label", it.label).put("url", it.url) }).toString()).apply()
+        prefs.edit().putString("directory", JSONArray(directoryLinks(items).take(3000).map { JSONObject().put("label", it.label).put("url", it.url) }).toString()).apply()
     }
     fun autoPage(): Boolean = prefs.getBoolean("autoPage", true)
     fun autoPage(value: Boolean) { prefs.edit().putBoolean("autoPage", value).apply() }

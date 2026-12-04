@@ -225,6 +225,24 @@ class ProjectSourceTest {
         assertEquals(listOf("b"), field.matchingOptions("example two").map(Option::value))
     }
 
+    @Test fun normalizesDirectoryWithoutMixingNavigationTypes() {
+        val links = listOf(NavLink("Example", "https://projectjav.com/tag/example?a=1&b=2"), NavLink("Duplicate", "https://www.projectjav.com/tag/example?b=2&a=1"), NavLink("Sort", "https://projectjav.com/?sort=recent"))
+        assertEquals(listOf("Example"), directoryLinks(links).map { it.label })
+    }
+    @Test fun preservesExplicitFieldsAndFallbackMetadata() {
+        val url = "https://projectjav.com/movie/sample-1"
+        val a = Entry(url, "Example", facts = listOf("Publisher: Example", "Duration：90 minutes", "2026-01-01"))
+        assertEquals(listOf(DetailField("Publisher", "Example"), DetailField("Duration", "90 minutes")), a.detailFields())
+        val b = Entry(url, "New title").withFallbackMetadata(a)
+        assertEquals(a.facts, b.facts)
+        assertEquals("New title", b.title)
+    }
+    @Test fun detailUsesOwnDescriptionNotRecommendedDescription() {
+        val url = "https://projectjav.com/movie/sample-1"
+        val html = """<main><div class="movie-detail"><h1>Example</h1><p class="synopsis">Own summary</p></div><article><a href="/movie/sample-2">Related</a><p class="synopsis">Other summary</p></article></main>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals("Own summary", page.description)
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

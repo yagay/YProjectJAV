@@ -178,10 +178,10 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 ?: doc.selectFirst(".pagination .active + li a[href]")?.safeHref()?.takeIf { sameListing(url, it) && it != url }
                 ?: pages.firstOrNull { pageNumber(it.url) == currentPage + 1 }?.url
             val detail = if (isDetail(url)) {
-                val title = doc.selectFirst("h1")?.text()?.let(::clean)
-                    ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.let(::clean)
+                val title = doc.selectFirst("h1")?.text()?.let(::clean)?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.let(::clean)?.takeIf { it.isNotBlank() }
                     ?: doc.title()
-                val content = doc.selectFirst("main, #content, .movie-detail, .movie-details") ?: doc.body()
+                val content = doc.selectFirst(".movie-detail, .movie-details") ?: doc.selectFirst("main, #content") ?: doc.body()
                 val cover = doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.toHttpUrlOrNull()?.let { u -> u.isHttps && (u.host == "projectjav.com" || u.host.endsWith(".projectjav.com")) } == true }.orEmpty()
                 val magnets = MagnetParser.parse(content) { node ->
                     val card = node.closest(".video-item, article, .card")
@@ -191,10 +191,11 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     }
                 }
                 val ownContent = content.clone()
-                ownContent.select(".video-item, article, .card").filter { card -> card.select("a[href]").mapNotNull { it.safeHref()?.takeIf(::isDetail) }.distinct().let { it.isNotEmpty() && url !in it } }.forEach { it.remove() }
-                Entry(url, title, cover.ifBlank { image(ownContent) }, "", facts(ownContent), related(ownContent, url), magnets)
+                ownContent.select(".video-item, article, .card").filter { card -> card.select(".video-item, article, .card").none { it != card } && card.select("a[href]").mapNotNull { it.safeHref()?.takeIf(::isDetail) }.distinct().let { it.isNotEmpty() && url !in it } }.forEach { it.remove() }
+                val ownDescription = ownContent.selectFirst(".movie-description, [itemprop=description], .synopsis")?.text()?.let(::clean).orEmpty()
+                Entry(url, title, cover.ifBlank { image(ownContent) }, ownDescription, facts(ownContent), related(ownContent, url), magnets)
             } else null
-            val description = if (detail != null) doc.selectFirst(".movie-description, [itemprop=description], .synopsis")?.text()?.takeIf { it.isNotBlank() } ?: doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
+            val description = if (detail != null) detail.summary.ifBlank { doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() } else ""
             val navigation = anchors.filterNot { pages.any { p -> p.url == it.url } }
                 .filter { groupOf(it.url) != null }.take(1000)
             val groups = navigation.groupBy { groupOf(it.url) ?: "其他" }.map { (label, links) -> NavGroup(label, links.distinctBy { it.url }) }

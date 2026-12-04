@@ -74,14 +74,14 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val detail = result.detail?.let { loaded ->
                     val previous = old?.entries?.firstOrNull { it.url == loaded.url }?.magnets.orEmpty()
                     val merged = (loaded.magnets + previous).distinctBy { it.identity }
-                    loaded.copy(magnets = merged)
+                    loaded.copy(magnets = merged).withFallbackMetadata(old?.entries?.firstOrNull { it.url == loaded.url } ?: _state.value.favorites.firstOrNull { it.url == loaded.url })
                 }
                 if (detail != null) result = result.copy(detail = detail)
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
                 if (favorites != _state.value.favorites) store.save("favorites", favorites)
-                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = (_state.value.directory + result.navigation).distinctBy { it.url }.take(3000))
+                _state.value = _state.value.copy(page = result, loading = false, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000))
                 store.saveDirectory(_state.value.directory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size} magnets=${result.detail?.magnets?.size ?: result.entries.sumOf { it.magnets.size }}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")

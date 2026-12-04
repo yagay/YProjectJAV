@@ -205,7 +205,14 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                                     FilledTonalButton(onClick = { vm.toggle(detail) }) { Text(if (state.favorites.any { it.url == detail.url }) "已收藏" else "收藏") }
                                 }
                                 if (detail.facts.isNotEmpty()) item { Text("基本资料", style = MaterialTheme.typography.titleMedium) }
-                                items(detail.facts.distinct()) { fact -> Text(fact, style = MaterialTheme.typography.bodyMedium) }
+                                val structured = detail.detailFields()
+                                items(structured) { field ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(field.label, Modifier.weight(0.35f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(field.value, Modifier.weight(0.65f), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                items(detail.facts.distinct().filterNot { fact -> structured.any { field -> fact.substringBefore(':').trim() == field.label && fact.substringAfter(':').trim() == field.value || fact.substringBefore('：').trim() == field.label && fact.substringAfter('：').trim() == field.value } }) { fact -> Text(fact, style = MaterialTheme.typography.bodyMedium) }
                                 if (page.description.isNotBlank()) item { HorizontalDivider(); Text("简介", style = MaterialTheme.typography.titleMedium); Text(page.description) }
                                 item { HorizontalDivider(); Text("磁力链接 (${detail.magnets.size})", style = MaterialTheme.typography.titleMedium) }
                                 if (detail.magnets.isEmpty()) item { Text("当前页面未解析到磁力链接", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -236,7 +243,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                 }
                 1 -> {
                     OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索已发现的分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
-                    val groups = state.directory.filter { it.isDirectory() && it.label.contains(directoryQuery, true) }.groupBy { ProjectSource.groupOf(it.url).orEmpty() }
+                    val groups = remember(state.directory, directoryQuery) { directoryLinks(state.directory).filter { link -> directoryQuery.trim().split(Regex("\\s+")).all { link.label.contains(it, true) } }.sortedBy { it.label.lowercase() }.groupBy { ProjectSource.groupOf(it.url).orEmpty() } }
                     var expandedGroup by rememberSaveable { mutableStateOf("标签与分类") }
                     LazyColumn(contentPadding = PaddingValues(12.dp)) {
                         listOf("标签与分类", "演员", "制作商").forEach { label ->

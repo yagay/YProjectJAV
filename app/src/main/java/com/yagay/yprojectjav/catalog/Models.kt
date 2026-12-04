@@ -87,3 +87,32 @@ fun CatalogPage.jumpAddress(number: Int): String? {
     paginationKeys.forEach { builder.removeAllQueryParameters(it) }
     return builder.addQueryParameter(key, number.toString()).build().toString()
 }
+
+data class DetailField(val label: String, val value: String)
+
+/** Structured labels are recognized only in the source's explicit metadata. */
+fun Entry.detailFields(): List<DetailField> = facts.mapNotNull { fact ->
+    val separator = fact.indexOfAny(charArrayOf(':', '：'))
+    if (separator !in 1..45) return@mapNotNull null
+    val label = fact.substring(0, separator).trim()
+    val value = fact.substring(separator + 1).trim()
+    if (label.none { it.isLetter() } || value.isBlank() || label.contains('/')) null else DetailField(label, value)
+}.distinct()
+
+fun directoryLinks(links: List<NavLink>): List<NavLink> =
+    links.filter { ProjectSource.isAllowed(it.url) && it.isDirectory() && it.label.isNotBlank() }
+        .distinctBy { link ->
+            val address = link.url.toHttpUrlOrNull()!!
+            val params = address.queryParameterNames.sorted().map { key -> key to address.queryParameterValues(key).sortedBy { it.orEmpty() } }
+            Triple(address.host.removePrefix("www."), address.encodedPath, params)
+        }
+
+fun Entry.withFallbackMetadata(previous: Entry?): Entry {
+    if (previous == null || previous.url != url) return this
+    return copy(
+        image = image.ifBlank { previous.image },
+        summary = summary.ifBlank { previous.summary },
+        facts = facts.ifEmpty { previous.facts },
+        related = directoryLinks(related + previous.related)
+    )
+}

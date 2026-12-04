@@ -60,3 +60,6 @@ Pagination now accepts only source links for the same catalogue path and filter 
 
 ## Filter panel refinement
 Compatible GET forms are grouped into one native filter panel only when actions, context and hidden fields match and shared fields agree. Conflicting forms remain independent. Option search matches multiple terms across labels, groups and values; controls show selection counts and per-field reset. Disabled controls no longer remove enabled controls with the same name. Numeric inputs use a numeric keyboard. JavaScript-only dynamic endpoints remain unverified; no new endpoints were invented.
+
+## Directory and detail consistency
+Directory entries are restricted to recognized catalogue categories, deduplicated by host/path/query, and updated from existing page metadata. Local directory results are sorted by label and searchable by multiple terms. Explicit detail fields use aligned label/value rows. Dedicated detail content is preferred and unrelated card descriptions are excluded; missing metadata can fall back to the already loaded record for the same URL. Synthetic tests verify these cases. This does not establish complete live site coverage or dynamic endpoints.
