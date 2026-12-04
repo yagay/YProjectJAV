@@ -1,7 +1,7 @@
 name: Android Debug
 on:
   push:
-    branches: [main]
+    branches: [main, test/form-privacy-regression]
   workflow_dispatch:
 permissions:
   contents: read
