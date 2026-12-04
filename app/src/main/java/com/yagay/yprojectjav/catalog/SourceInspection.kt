@@ -18,9 +18,10 @@ object SourceInspection {
     }
 
     fun inspect(doc: Document, pageUrl: String): String = buildString {
-        appendLine("YProjectJAV source structure v2")
+        appendLine("YProjectJAV source structure v3")
         appendLine("route=" + route(pageUrl))
-        doc.select("form").take(40).forEachIndexed { index, form ->
+        val forms = doc.select("form").toList()
+        forms.take(40).forEachIndexed { index, form ->
             appendLine("form[$index] method=" + identifier(form.attr("method").ifBlank { "get" }) +
                 " action=" + route(form.absUrl("action").ifBlank { pageUrl }) +
                 " id=" + identifier(form.id()))
@@ -30,7 +31,17 @@ object SourceInspection {
                 it.closest("[disabled]") == null
         }.take(120).forEach { control ->
             val names = control.attributes().map { it.key }.filter { it.startsWith("data-") }.map(::identifier).filter { it.isNotBlank() }.sorted()
-            val owner = control.attr("form").ifBlank { control.closest("form")?.id().orEmpty() }
+            val explicitOwner = control.attr("form")
+            val form = if (explicitOwner.isNotBlank()) doc.getElementById(explicitOwner)?.takeIf { it.tagName() == "form" } else control.closest("form")
+            val ownerIndex = forms.indexOf(form)
+            val owner = if (ownerIndex >= 0) "form[" + ownerIndex + "]" else "[none]"
+            val options = control.select("option")
+            val kind = when {
+                control.attr("name").isBlank() && control.id().isNotBlank() -> "id-only"
+                control.attr("name").isBlank() -> "unnamed"
+                form == null -> "named-outside-form"
+                else -> "named-form-control"
+            }
             appendLine("control=" + identifier(control.tagName()) +
                 " id=" + identifier(control.id()) +
                 " name=" + identifier(control.attr("name")) +
@@ -38,7 +49,11 @@ object SourceInspection {
                 " role=" + identifier(control.attr("role")) +
                 " form=" + identifier(owner) +
                 " list=" + identifier(control.attr("list")) +
-                " options=" + control.select("option").size +
+                " options=" + options.size +
+                " enabledOptions=" + options.count { !it.hasAttr("disabled") && it.closest("optgroup[disabled]") == null } +
+                " selectedOptions=" + options.count { it.hasAttr("selected") } +
+                " binding=" + kind +
+                " required=" + control.hasAttr("required") +
                 " multiple=" + control.hasAttr("multiple") +
                 " dataKeys=" + names.joinToString(","))
             // Only report explicit endpoint attribute names and coarse route families, not parameters.

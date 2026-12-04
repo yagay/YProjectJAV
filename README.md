@@ -81,3 +81,6 @@ The diagnostics screen offers an explicit, cancellable static inspection action 
 
 ## Script inspection v2
 The first device report showed six site-script references but only two infrastructure scripts were eligible. The inspector now excludes infrastructure scripts, prioritizes the site's declared /scripts/ resources, accepts .js/.mjs with bounded cache-version parameters, records per-reference eligibility and read sizes, and raises the file cap to 12. Other query-bearing URLs remain excluded. Exported labels omit query values. This is static diagnostic collection only; it does not implement dynamic filtering or execute scripts.
+
+## Structural diagnostics v3
+The structure report distinguishes controls with IDs but no names, named controls outside forms, and controls associated with a form through the form attribute. It reports enabled/selected option counts without values. Script reports add bounded file-level counts of event, DOM, transport, response parsing, URL construction, timer and storage syntax markers. These are heuristic diagnostics, not verified event bindings, API definitions or response schemas. No new endpoint access or JavaScript execution is introduced.

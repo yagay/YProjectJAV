@@ -117,7 +117,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
 
     suspend fun inspectScripts(page: CatalogPage): String = withContext(Dispatchers.IO) {
         val report = StringBuilder(page.inspection)
-        report.appendLine().appendLine("Static script inspection v2 — candidates only, not verified calls")
+        report.appendLine().appendLine("Static script inspection v3 — candidates only, not verified calls")
         report.appendLine("inlineCandidates=" + page.inlineFindings.size)
         page.inlineFindings.forEach { report.appendLine("inline: " + it) }
         val urls = page.scriptUrls.filter { isAllowed(it) }.distinct().take(ScriptInspector.MAX_FILES)
@@ -134,6 +134,9 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 report.appendLine("status=read; bytes=" + reply.html.toByteArray(Charsets.UTF_8).size)
                 report.appendLine("candidates=" + findings.size)
                 findings.forEach { report.appendLine(it) }
+                val evidence = ScriptInspector.syntaxEvidence(reply.html)
+                report.appendLine("syntaxEvidence=" + evidence.joinToString(", "))
+                report.appendLine("evidenceScope=file-level; not verified runtime behavior")
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 ensureActive()
                 report.appendLine("status=timeout")
@@ -143,6 +146,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }
         }
         report.appendLine("No scripts executed. No candidate endpoints requested. Query values and script bodies omitted.")
+        report.appendLine("Syntax evidence does not identify an actual network response schema or prove control-to-request bindings.")
         report.toString().take(48000)
     }
 

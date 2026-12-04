@@ -310,7 +310,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             }) }
                             item { ListItem(headlineContent = { Text("分析公开 JavaScript") }, supportingContent = { Text(if (state.scriptLoading) "正在读取公开脚本…" else "仅静态分析，不执行脚本或请求候选接口") }, trailingContent = { if (state.scriptLoading) TextButton(onClick = vm::cancelScriptInspection) { Text("取消") } }, modifier = Modifier.clickable(enabled = page != null && !state.scriptLoading) { vm.inspectScripts() }) }
                             if (state.scriptReport.isNotBlank()) item {
-                                ListItem(headlineContent = { Text("导出接口分析报告") }, supportingContent = { Text("候选声明与读取结果，已省略参数值") }, modifier = Modifier.clickable {
+                                ListItem(headlineContent = { Text("导出接口分析报告") }, supportingContent = { Text("V3 · 控件归属、候选声明及语法统计，不包含参数值") }, modifier = Modifier.clickable {
                                     exportText = state.scriptReport
                                     reportLauncher.launch("YProjectJAV-interface-report.txt")
                                 })

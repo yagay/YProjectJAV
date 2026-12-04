@@ -29,6 +29,27 @@ class ScriptInspectorTest {
         assertFalse(report.contains("secret"))
         assertFalse(report.contains("abc123"))
     }
+    @Test fun reportsSyntaxCountsWithoutSourceOrValues() {
+        val js = """const x = document.getElementById('private-id'); x.addEventListener('input', () => fetch('/api/example?secret=value').then(r => r.json())); new URLSearchParams();"""
+        val report = ScriptInspector.syntaxEvidence(js).joinToString("\n")
+        assertTrue(report.contains("event-listener=1"))
+        assertTrue(report.contains("dom-id-lookup=1"))
+        assertTrue(report.contains("fetch-call=1"))
+        assertTrue(report.contains("json-response=1"))
+        assertTrue(report.contains("url-search-params=1"))
+        assertFalse(report.contains("private-id"))
+        assertFalse(report.contains("secret"))
+    }
+    @Test fun structureDistinguishesUnnamedControlsAndFormOwnership() {
+        val doc = Jsoup.parse("""<form id="sample"><input id="only-id" type="search"><select name="sort"><option selected value="private-value">private-label</option><option disabled>other</option></select></form><input name="outside"><input name="associated" form="sample">""", base)
+        val report = SourceInspection.inspect(doc, base)
+        assertTrue(report.lines().any { "id=only-id" in it && "binding=id-only" in it && "form=form[0]" in it })
+        assertTrue(report.lines().any { "name=sort" in it && "enabledOptions=1" in it && "selectedOptions=1" in it })
+        assertTrue(report.lines().any { "name=outside" in it && "binding=named-outside-form" in it })
+        assertTrue(report.lines().any { "name=associated" in it && "form=form[0]" in it })
+        assertFalse(report.contains("private-value"))
+        assertFalse(report.contains("private-label"))
+    }
     @Test fun capsResourceCount() {
         val doc = Jsoup.parse((1..20).joinToString("") { """<script src="/static/s$it.js"></script>""" }, base)
         assertEquals(ScriptInspector.MAX_FILES, ScriptInspector.scriptUrls(doc).size)

@@ -68,6 +68,35 @@ object ScriptInspector {
         }.distinct().take(MAX_MATCHES).toList()
     }
 
+    /** Counts syntax evidence without exporting source, request bodies or literal values.
+     * These markers are file-level heuristics, not proof of executed requests or event bindings.
+     */
+    fun syntaxEvidence(script: String): List<String> {
+        val bounded = script.take(MAX_BYTES.toInt())
+        val patterns = linkedMapOf(
+            "event-listener" to Regex("""\baddEventListener\s*\("""),
+            "delegated-event" to Regex("""\.\s*on\s*\("""),
+            "dom-id-lookup" to Regex("""\bgetElementById\s*\("""),
+            "dom-selector" to Regex("""\bquerySelector(?:All)?\s*\("""),
+            "fetch-call" to Regex("""\bfetch\s*\("""),
+            "xhr-open" to Regex("""\.\s*open\s*\("""),
+            "json-response" to Regex("""\.\s*json\s*\("""),
+            "text-response" to Regex("""\.\s*text\s*\("""),
+            "json-parse" to Regex("""\bJSON\s*\.\s*parse\s*\("""),
+            "url-search-params" to Regex("""\bURLSearchParams\b"""),
+            "url-encoding" to Regex("""\bencodeURIComponent\s*\("""),
+            "form-data" to Regex("""\bFormData\b"""),
+            "abort-controller" to Regex("""\bAbortController\b"""),
+            "timer" to Regex("""\bsetTimeout\s*\("""),
+            "storage" to Regex("""\b(?:localStorage|sessionStorage)\b"""),
+            "history" to Regex("""\bhistory\s*\.\s*(?:pushState|replaceState)\s*\(""")
+        )
+        return patterns.mapNotNull { (name, pattern) ->
+            val count = pattern.findAll(bounded).take(1001).count()
+            if (count == 0) null else name + "=" + if (count > 1000) "1000+" else count.toString()
+        }
+    }
+
     fun inlineFindings(doc: Document, pageUrl: String): List<String> =
         doc.select("script:not([src])").take(12).flatMap { script ->
             scan(script.data().take(64 * 1024), pageUrl)
