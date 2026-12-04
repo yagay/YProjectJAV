@@ -27,5 +27,6 @@ data class BrowseState(
     val cacheClearing: Boolean = false,
     val cacheMessage: String? = null,
     val networkValidated: Boolean? = null,
-    val dynamicColors: Boolean = false
+    val dynamicColors: Boolean = false,
+    val hideOwned115:Boolean=false
 )

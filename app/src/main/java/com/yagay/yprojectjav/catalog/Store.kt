@@ -30,6 +30,9 @@ class Store(context: Context) {
     fun autoPage(): Boolean = boolean("autoPage", true)
     fun autoPage(value: Boolean) { prefs.edit().putBoolean("autoPage", value).apply() }
 
+    fun hideOwned115():Boolean=boolean("hideOwned115",false)
+    fun hideOwned115(value:Boolean){prefs.edit().putBoolean("hideOwned115",value).apply()}
+
     fun dynamicColors(): Boolean = boolean("dynamicColors", false)
     fun dynamicColors(value:Boolean) { prefs.edit().putBoolean("dynamicColors",value).apply() }
 

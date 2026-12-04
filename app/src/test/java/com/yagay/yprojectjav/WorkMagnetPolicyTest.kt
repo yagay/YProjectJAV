@@ -83,4 +83,13 @@ class WorkMagnetPolicyTest{
         assertTrue(WorkMagnetPolicy.isOwned(fresh,known,live,now))
         assertFalse(WorkMagnetPolicy.isOwned(fresh,known,live.copy(live=false),now))
     }
+    @Test fun hideOwnedUsesExactlyTheBadgePredicate(){
+        val owned=entry.copy(magnets=listOf(magnet(hash,"AI DECENSORED")))
+        val unknown=entry.copy(url="https://projectjav.com/movie/unknown",magnets=listOf(magnet(other,"AI DECENSORED")))
+        val list=listOf(owned,unknown)
+        assertEquals(listOf(unknown),WorkMagnetPolicy.visibleEntries(list,true,emptyMap(),live,now))
+        assertEquals(list,WorkMagnetPolicy.visibleEntries(list,false,emptyMap(),live,now))
+        assertEquals(list,WorkMagnetPolicy.visibleEntries(list,true,emptyMap(),live.copy(live=false),now))
+        assertEquals(list,WorkMagnetPolicy.visibleEntries(list,true,emptyMap(),live,now+Y115Mirror.MAX_AGE+1))
+    }
 }

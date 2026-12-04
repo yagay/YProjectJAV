@@ -73,6 +73,9 @@ internal object WorkMagnetPolicy {
                 "match" to match.reason,"location" to (match.status?:"none"))
         }
     }
+    /** A display-only predicate shared with the green cover badge. */
+    fun visibleEntries(entries:List<Entry>,hide:Boolean,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):List<Entry> =
+        if(!hide||!mirror.enabled||!mirror.live)entries else entries.filterNot{isOwned(it,known,mirror,now)}
     fun isOwned(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):Boolean{
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.

@@ -107,6 +107,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 AppTab.BROWSE -> {
+                    val mirror=LocalY115Mirror.current
+                    val known=LocalWorkMagnetHashes.current
                     val header: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                     if (!detailOpen && !ranking) {
@@ -132,6 +134,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         if (extraLinkFilters.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             extraLinkFilters.forEach { group -> AssistChip(onClick = { linkFilterKind = group.kind.name; dialog = AppDialog.LINK_FILTER }, label = { Text(group.kind.display) }) }
                         }
+                        FilterChip(selected=state.hideOwned115,enabled=mirror.enabled,onClick={vm.hideOwned115(!state.hideOwned115)},label={Text("隐藏115已有")},modifier=Modifier.padding(horizontal=12.dp))
                         val confirmedTags = page?.popularTags.orEmpty()
                         val shortcuts = confirmedTags.ifEmpty { page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "标签与分类" }.distinctBy { it.url }.take(10) }
                         if (shortcuts.isNotEmpty()) {
@@ -155,6 +158,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         }
                     }
                     if (ranking) {
+                        FilterChip(selected=state.hideOwned115,enabled=mirror.enabled,onClick={vm.hideOwned115(!state.hideOwned115)},label={Text("隐藏115已有")},modifier=Modifier.padding(horizontal=12.dp))
                         val times = page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "排行榜" }.distinctBy { it.url }
                         if (page != null) {
                             val current = NavLink(page.heading.ifBlank { "当前排行" }, page.url)
@@ -207,7 +211,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                                     item { HorizontalDivider(); Text(label, style = MaterialTheme.typography.titleMedium) }
                                     item { LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(links) { link -> AssistChip(onClick = { vm.open(link.url) }, label = { Text(link.label) }) } } }
                                 }
-                                val related = page.entries.filter { it.url != detail.url }
+                                val related = WorkMagnetPolicy.visibleEntries(page.entries.filter { it.url != detail.url },state.hideOwned115,known,mirror)
                                 if (related.isNotEmpty()) item { HorizontalDivider(); Text("相关资料", style = MaterialTheme.typography.titleMedium) }
                                 items(related) { entry -> EntryCard(entry, state.favorites.any { it.url == entry.url }, { vm.open(entry.url) }, { vm.toggle(entry) }) }
                             }
@@ -223,7 +227,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             if (page.pages.isNotEmpty()) item { PageStrip(page, { vm.open(it) }) }
                         } }
                     } else scrollStates.SaveableStateProvider("catalog:" + state.browseRoot) {
-                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header)
+                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header, hideOwned=state.hideOwned115)
                     }
                     }
                 }
@@ -313,13 +317,28 @@ private fun BackToTopColumn(
 }
 
 @Composable
-private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null) {
+private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null,hideOwned:Boolean=false) {
+    val mirror=LocalY115Mirror.current
+    val known=LocalWorkMagnetHashes.current
+    val visible=remember(entries,hideOwned,known,mirror){WorkMagnetPolicy.visibleEntries(entries,hideOwned,known,mirror)}
+    val hiddenCount=entries.size-visible.size
     val grid = rememberLazyGridState()
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
     val headerCount = if (header == null) 0 else 1
-    val nearEnd by remember(entries.size, grid, headerCount) { derivedStateOf { entries.isNotEmpty() && grid.layoutInfo.visibleItemsInfo.any { it.index >= headerCount && it.index >= (entries.size + headerCount - 3).coerceAtLeast(headerCount) } } }
-    LaunchedEffect(nearEnd, entries.size, hasNext, state.loading, state.error, state.autoPage, state.autoAppendBlocked) {
-        if (state.autoPage && !state.autoAppendBlocked && nearEnd && hasNext && !state.loading && state.error == null) next()
+    val nearEnd by remember(visible.size,grid,headerCount){derivedStateOf{
+        visible.isNotEmpty()&&grid.layoutInfo.visibleItemsInfo.any{it.index>=headerCount&&it.index>=(visible.size+headerCount-3).coerceAtLeast(headerCount)}
+    }}
+    // Bound automatic scans across pages that yield no new visible works.
+    var attempts by rememberSaveable(hideOwned,state.browseRoot){mutableIntStateOf(0)}
+    var previousVisible by rememberSaveable(hideOwned,state.browseRoot){mutableIntStateOf(visible.size)}
+    LaunchedEffect(nearEnd,entries.size,visible.size,hasNext,state.loading,state.error,state.autoPage,state.autoAppendBlocked,hideOwned){
+        if(visible.size>previousVisible)attempts=0
+        previousVisible=visible.size
+        val shouldContinue=nearEnd||(hideOwned&&hiddenCount>0&&visible.isEmpty())
+        if(state.autoPage&&!state.autoAppendBlocked&&shouldContinue&&hasNext&&!state.loading&&state.error==null&&(!hideOwned||attempts<3)){
+            if(hideOwned)attempts++
+            next()
+        }
     }
     val scope=rememberCoroutineScope()
     val threshold=with(androidx.compose.ui.platform.LocalDensity.current){240.dp.roundToPx()}
@@ -327,11 +346,12 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     Box(Modifier.fillMaxWidth().fillMaxHeight()) {
     LazyVerticalGrid(columns = GridCells.Fixed(state.columns), state = grid, modifier=Modifier.fillMaxSize(), contentPadding = PaddingValues(CatalogueSpacing.page), verticalArrangement = Arrangement.spacedBy(CatalogueSpacing.card), horizontalArrangement = Arrangement.spacedBy(CatalogueSpacing.card)) {
         if (header != null) item(key = "catalog-header", span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(entries, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
-        if (entries.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyFeedback("没有可显示的资料") }
+        items(visible, key = { it.url }) { entry -> EntryCard(entry, entry.url in favorites, { open(entry) }, { toggle(entry) }, full = state.columns == 1, navigate = if (footerPage != null) openPage else null) }
+        if(hiddenCount>0)item(key="hidden-owned",span={GridItemSpan(maxLineSpan)}){Text("已隐藏 $hiddenCount 个115已有作品",style=MaterialTheme.typography.labelMedium)}
+        if (visible.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyFeedback(if(hiddenCount>0)"当前已加载作品均有115标记，可继续加载下一页" else "没有可显示的资料") }
         if (hasNext) item(span = { GridItemSpan(maxLineSpan) }) {
             if (state.appendLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else OutlinedButton(onClick = next, enabled = !state.loading) { Text(if (state.autoAppendBlocked) "继续加载下一页" else "加载下一页") }
+            else OutlinedButton(onClick = { attempts=0;next() }, enabled = !state.loading) { Text(if (state.autoAppendBlocked||hideOwned&&attempts>=3) "继续加载下一页" else "加载下一页") }
         }
         if (footerPage != null && footerPage.pages.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { PageStrip(footerPage, openPage) }
     }

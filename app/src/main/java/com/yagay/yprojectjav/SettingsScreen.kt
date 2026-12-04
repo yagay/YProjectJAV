@@ -38,6 +38,7 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
             val link=LocalY115Mirror.current
             SettingsGroup("115 资源联动设置") {
                 SettingsSwitchRow("启用115本地索引",link.enabled,{vm.y115Preference("enabled",it)},"仅使用本地 Hash 匹配")
+                SettingsSwitchRow("隐藏115已有作品",state.hideOwned115,vm::hideOwned115,"隐藏带115封面标记的浏览结果；保留收藏和历史",enabled=link.enabled)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 SettingsSwitchRow("启动时自动同步",link.startup,{vm.y115Preference("startup",it)},enabled=link.enabled)
                 SettingsSwitchRow("刷新列表时自动同步",link.refresh,{vm.y115Preference("refresh",it)},enabled=link.enabled)
