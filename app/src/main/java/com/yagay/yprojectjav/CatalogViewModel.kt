@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "", val pendingNavigation: Boolean = false)
+data class BrowseState(val page: CatalogPage? = null, val loading: Boolean = false, val error: String? = null, val target: String = "", val favorites: List<Entry> = emptyList(), val history: List<Entry> = emptyList(), val columns: Int = 2, val diagnostics: List<String> = emptyList(), val canBack: Boolean = false, val directory: List<NavLink> = emptyList(), val browseRoot: String = "", val searchHistory: List<String> = emptyList(), val autoPage: Boolean = true, val appendLoading: Boolean = false, val autoAppendBlocked: Boolean = false, val themeMode: Int = 0, val scriptLoading: Boolean = false, val scriptReport: String = "", val pendingNavigation: Boolean = false, val cacheClearing: Boolean = false, val cacheMessage: String? = null)
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
@@ -28,7 +28,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
     fun inspectScripts() {
         val page = _state.value.page ?: return
-        if (_state.value.scriptLoading) return
+        if (_state.value.scriptLoading || _state.value.cacheClearing) return
         inspectionJob?.cancel()
         _state.value = _state.value.copy(scriptLoading = true, scriptReport = "")
         inspectionJob = viewModelScope.launch {
@@ -94,8 +94,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun open(url: String, append: Boolean = false, remember: Boolean = true, refresh: Boolean = false) {
         if (!ProjectSource.isAllowed(url)) return
+        if (_state.value.cacheClearing) return
         val old = _state.value.page
-        if (!refresh && _state.value.loading && _state.value.target == url) return
+        if (isDuplicateLoad(_state.value.loading, _state.value.target, url)) return
         if (!refresh && !append && !_state.value.loading && _state.value.error == null && old?.url == url) return
         if (append && (_state.value.loading || url in visitedPages || old == null || !sameListing(old.url, url))) return
         if (!append) cancelScriptInspection()
@@ -157,7 +158,23 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun themeMode(value: Int) { val mode = value.coerceIn(0, 2); store.themeMode(mode); _state.value = _state.value.copy(themeMode = mode) }
     fun columns(value: Int) { store.columns(value); _state.value = _state.value.copy(columns = value) }
     fun autoPage(value: Boolean) { store.autoPage(value); _state.value = _state.value.copy(autoPage = value) }
-    fun clearCache() { viewModelScope.launch { try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.clearCache() }; log("CACHE cleared") } catch (e: Exception) { log("CACHE error ${e.javaClass.simpleName}") } } }
+    fun clearCache() {
+        if (_state.value.cacheClearing || _state.value.loading || _state.value.scriptLoading) return
+        _state.value = _state.value.copy(cacheClearing = true, cacheMessage = null)
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.clearCache() }
+                _state.value = _state.value.copy(cacheMessage = "网络缓存已清除")
+                log("CACHE cleared")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.value = _state.value.copy(cacheMessage = "清除网络缓存失败，请重试")
+                log("CACHE error " + e.javaClass.simpleName)
+            } finally {
+                _state.value = _state.value.copy(cacheClearing = false)
+            }
+        }
+    }
     fun clearDirectory() { store.saveDirectory(emptyList()); _state.value = _state.value.copy(directory = emptyList()) }
     fun clearHistory() { store.save("history", emptyList()); _state.value = _state.value.copy(history = emptyList()) }
 }
