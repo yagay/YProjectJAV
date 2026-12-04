@@ -185,6 +185,25 @@ class ProjectSourceTest {
         assertEquals("Example", page.featured?.label)
     }
 
+    @Test fun excludesUnrelatedPaginationAndRetainsQuery() {
+        val url = "https://projectjav.com/?sort=recent&p=2"
+        val html = """<nav class="pagination"><a href="/?sort=recent&amp;p=3">3</a><a href="/?sort=recent&amp;p=10">10</a><a href="/?sort=old&amp;p=99">99</a><a rel="next" href="/tag/example?p=3">Next</a></nav>"""
+        val p = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(2, p.currentPage)
+        assertEquals(10, p.lastPage)
+        assertEquals(listOf("3", "10"), p.numberedPages().map { it.label })
+        assertEquals("https://projectjav.com/?sort=recent&p=3", p.next)
+        assertEquals("https://projectjav.com/?sort=recent&p=6", p.jumpAddress(6))
+        assertNull(p.jumpAddress(99))
+    }
+    @Test fun detailMetadataExcludesRecommendedEntries() {
+        val url = "https://projectjav.com/movie/sample-1"
+        val html = """<main><h1>Example</h1><dl><dt>Publisher</dt><dd>Main publisher</dd></dl><div class="video-item"><a href="/movie/sample-2">Related entry</a><dl><dt>Publisher</dt><dd>Other publisher</dd></dl><a href="/tag/other">Other category</a></div></main>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertTrue(page.detail!!.facts.contains("Publisher: Main publisher"))
+        assertFalse(page.detail!!.facts.contains("Publisher: Other publisher"))
+        assertTrue(page.detail!!.related.isEmpty())
+    }
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

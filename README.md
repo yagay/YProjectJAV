@@ -54,3 +54,6 @@ The current public homepage text exposes size, S/L statistics, date and an optio
 
 ## Catalogue coverage improvements
 The homepage now renders an explicitly identified featured directory link and result count when present. Full-size cards expose their existing categorized links. Known query keys shared by compatible GET forms survive changing sort or other filters; separately placed HTML datalists are included. Coverage diagnostics list the seven semantic filter groups, including missing groups. This does not implement or validate JavaScript-only lookup endpoints. Synthetic tests cover the additional HTML structures.
+
+## Navigation and metadata isolation
+Pagination now accepts only source links for the same catalogue path and filter query, handles page/p/pageNumber, and enables jumps only when a usable source page link exists. Search text follows the current route. Appended pages preserve result headers. Detail metadata and category links exclude unrelated recommendation cards; synthetic tests cover these regressions. Live JavaScript-only filters remain unverified.

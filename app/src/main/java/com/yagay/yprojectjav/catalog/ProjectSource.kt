@@ -116,7 +116,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             root.select("a[href]").mapNotNull { a ->
                 val address = a.safeHref() ?: return@mapNotNull null
                 val title = clean(a.text())
-                if (address == self || isDetail(address) || title.isBlank() || title.length > 100 || title.equals("Download", true) || title.equals("Magnet", true)) null
+                if (address == self || isDetail(address) || groupOf(address) !in setOf("演员", "制作商", "标签与分类") || title.isBlank() || title.length > 100 || title.equals("Download", true) || title.equals("Magnet", true)) null
                 else NavLink(title, address)
             }.distinctBy { it.label to it.url }.take(60)
 
@@ -129,7 +129,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             root.select("tr").forEach { row ->
                 val key = row.selectFirst("th")?.text().orEmpty()
                 val value = row.selectFirst("td")?.text().orEmpty()
-                if (key.isNotBlank() && value.isNotBlank() && row.select("a[href^=magnet:]").isEmpty()) result += clean(key) + ": " + clean(value)
+                if (key.isNotBlank() && value.isNotBlank() && row.select("a[href^=magnet:], [data-magnet], [data-magnet-url]").isEmpty()) result += clean(key) + ": " + clean(value)
             }
             root.select("time, .date, .release-date, .rating, .score, .movie-info, .metadata, .movie-meta, [itemprop=datePublished], [itemprop=duration], [itemprop=genre], [itemprop=productionCompany], [itemprop=ratingValue]")
                 .map { clean(it.text().ifBlank { it.attr("content").ifBlank { it.attr("datetime") } }) }.filter { it.length in 1..220 }.forEach { result += it }
@@ -167,16 +167,16 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 if (label.isBlank() || isDetail(address) || address == url || address.endsWith("#")) null
                 else NavLink(label, address)
             }.distinctBy { it.label to it.url }
-            val currentPage = url.toHttpUrl().queryParameter("page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-            val pageAnchors = (doc.select(".pagination a[href], a[rel=next], a[rel=prev]") + doc.select("a[href]").filter { a -> a.text().trim().toIntOrNull() != null && a.safeHref()?.toHttpUrlOrNull()?.queryParameter("page") != null }).distinct()
+            val currentPage = pageNumber(url) ?: 1
+            val pageAnchors = (doc.select(".pagination a[href], a[rel=next], a[rel=prev]") + doc.select("a[href]").filter { a -> a.text().trim().toIntOrNull() != null && a.safeHref()?.let { pageNumber(it) != null && sameListing(url, it) } == true }).distinct()
             val pages = pageAnchors.mapNotNull { a ->
-                val address = a.safeHref() ?: return@mapNotNull null
-                NavLink(clean(a.text()).ifBlank { a.attr("rel") }, address)
+                val address = a.safeHref()?.takeIf { sameListing(url, it) } ?: return@mapNotNull null
+                NavLink(clean(a.text()).ifBlank { a.attr("rel").ifBlank { a.attr("aria-label") } }, address)
             }.distinctBy { it.url }
-            val next = doc.selectFirst("a[rel=next], .pagination .next a[href], .pagination a[aria-label=Next]")?.safeHref()
-                ?: pages.firstOrNull { it.label.lowercase() in setOf("next", "›", "»", ">") }?.url
-                ?: doc.selectFirst(".pagination .active + li a[href]")?.safeHref()
-                ?: pages.firstOrNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() == currentPage + 1 }?.url
+            val next = doc.select("a[rel=next], .pagination .next a[href], .pagination a[aria-label=Next]").firstNotNullOfOrNull { it.safeHref()?.takeIf { address -> sameListing(url, address) && address != url } }
+                ?: pages.firstOrNull { it.label.lowercase() in setOf("next", "›", "»", ">") && it.url != url }?.url
+                ?: doc.selectFirst(".pagination .active + li a[href]")?.safeHref()?.takeIf { sameListing(url, it) && it != url }
+                ?: pages.firstOrNull { pageNumber(it.url) == currentPage + 1 }?.url
             val detail = if (isDetail(url)) {
                 val title = doc.selectFirst("h1")?.text()?.let(::clean)
                     ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.let(::clean)
@@ -190,7 +190,9 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                         owners.isEmpty() || url in owners
                     }
                 }
-                Entry(url, title, cover.ifBlank { image(content) }, "", facts(content), related(content, url), magnets)
+                val ownContent = content.clone()
+                ownContent.select(".video-item, article, .card").filter { card -> card.select("a[href]").mapNotNull { it.safeHref()?.takeIf(::isDetail) }.distinct().let { it.isNotEmpty() && url !in it } }.forEach { it.remove() }
+                Entry(url, title, cover.ifBlank { image(ownContent) }, "", facts(ownContent), related(ownContent, url), magnets)
             } else null
             val description = if (detail != null) doc.selectFirst(".movie-description, [itemprop=description], .synopsis")?.text()?.takeIf { it.isNotBlank() } ?: doc.selectFirst("meta[name=description], meta[property=og:description]")?.attr("content").orEmpty() else ""
             val navigation = anchors.filterNot { pages.any { p -> p.url == it.url } }
@@ -205,7 +207,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             val popularTags = (listOfNotNull(popularContainer, popular?.nextElementSibling(), popular?.parent()?.nextElementSibling())).firstNotNullOfOrNull { section ->
                 section.select("a[href]").mapNotNull { a -> a.safeHref()?.takeIf { groupOf(it) == "标签与分类" }?.let { NavLink(clean(a.text()), it) } }.filter { it.label.isNotBlank() }.distinctBy { it.url }.takeIf { it.isNotEmpty() }
             }.orEmpty()
-            val lastPage = (pages.mapNotNull { it.url.toHttpUrlOrNull()?.queryParameter("page")?.toIntOrNull() } + currentPage).maxOrNull()
+            val lastPage = (pages.mapNotNull { pageNumber(it.url) } + currentPage).maxOrNull()
             val rawForms = doc.select("form").filter { it.attr("method").isBlank() || it.attr("method").equals("get", true) }
                 .mapNotNull { element ->
                     val copy = element.clone()

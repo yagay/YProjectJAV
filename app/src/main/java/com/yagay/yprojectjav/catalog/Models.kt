@@ -1,5 +1,7 @@
 package com.yagay.yprojectjav.catalog
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 data class Entry(val url: String, val title: String, val image: String = "", val summary: String = "", val facts: List<String> = emptyList(), val related: List<NavLink> = emptyList(), val magnets: List<MagnetItem> = emptyList())
 data class MagnetItem(val uri: String, val identity: String, val name: String, val size: String = "", val date: String = "", val seeds: Int? = null, val peers: Int? = null, val variant: String = "")
 data class NavLink(val label: String, val url: String)
@@ -41,3 +43,24 @@ fun NavLink.isDirectory(): Boolean = ProjectSource.groupOf(url) in setOf("演员
 fun CatalogPage.isRanking(): Boolean = ProjectSource.groupOf(url) == "排行榜"
 
 fun CatalogPage.numberedPages(): List<NavLink> = pages.filter { it.label.trim().toIntOrNull() != null }.distinctBy { it.label.trim() }.sortedBy { it.label.trim().toIntOrNull() }
+
+private val paginationKeys = setOf("page", "p", "pageNumber")
+fun pageNumber(url: String): Int? = url.toHttpUrlOrNull()?.let { address -> paginationKeys.firstNotNullOfOrNull { address.queryParameter(it)?.toIntOrNull()?.takeIf { n -> n > 0 } } }
+fun sameListing(a: String, b: String): Boolean {
+    if (!ProjectSource.isAllowed(a) || !ProjectSource.isAllowed(b)) return false
+    val x = a.toHttpUrlOrNull() ?: return false
+    val y = b.toHttpUrlOrNull() ?: return false
+    fun filters(url: okhttp3.HttpUrl) = url.queryParameterNames.filterNot { it in paginationKeys }.associateWith { url.queryParameterValues(it).map { value -> value.orEmpty() }.sorted() }
+    return x.host.removePrefix("www.") == y.host.removePrefix("www.") && x.encodedPath == y.encodedPath && filters(x) == filters(y)
+}
+fun CatalogPage.jumpAddress(number: Int): String? {
+    if (number <= 0) return null
+    if (number == currentPage) return url
+    numberedPages().firstOrNull { it.label.trim().toIntOrNull() == number }?.let { return it.url }
+    if (lastPage == null || number > lastPage) return null
+    val sample = pages.firstOrNull { pageNumber(it.url) != null && sameListing(url, it.url) }?.url?.toHttpUrlOrNull() ?: return null
+    val key = paginationKeys.firstOrNull { it in sample.queryParameterNames } ?: return null
+    val builder = url.toHttpUrlOrNull()?.newBuilder() ?: return null
+    paginationKeys.forEach { builder.removeAllQueryParameters(it) }
+    return builder.addQueryParameter(key, number.toString()).build().toString()
+}

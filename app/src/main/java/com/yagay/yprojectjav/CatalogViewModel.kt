@@ -26,7 +26,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
     fun home() = open(source.home)
     fun ranking() = open("https://projectjav.com/mostviewed")
-    fun jump(page: Int) { val current = _state.value.page ?: return; current.pages.firstOrNull { it.label.trim().toIntOrNull() == page }?.let { open(it.url); return }; if (current.lastPage != null && page in 1..current.lastPage && current.url.startsWith(source.home) && current.pages.any { it.url.contains("page=") }) { val url = current.url.toHttpUrl().newBuilder().setQueryParameter("page", page.toString()).build().toString(); open(url) } }
+    fun jump(page: Int) { _state.value.page?.jumpAddress(page)?.let { open(it) } }
     fun search(query: String) {
         val value = query.trim()
         if (value.isNotBlank()) {
@@ -53,7 +53,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun open(url: String, append: Boolean = false, remember: Boolean = true, refresh: Boolean = false) {
         if (!ProjectSource.isAllowed(url)) return
         val old = _state.value.page
-        if (append && (_state.value.loading || url in visitedPages)) return
+        if (append && (_state.value.loading || url in visitedPages || old == null || !sameListing(old.url, url))) return
         failedAppend = append
         pendingRemember = remember
         request?.cancel()
@@ -68,7 +68,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 visitedPages.add(result.url)
                 if (append && old != null) {
                     val links = (old.navigation + result.navigation).distinctBy { it.url }
-                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, next = result.next?.takeUnless { it in visitedPages })
+                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, next = result.next?.takeUnless { it in visitedPages })
                 }
                 else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail?.let { loaded ->
