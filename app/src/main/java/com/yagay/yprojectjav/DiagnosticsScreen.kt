@@ -33,4 +33,5 @@ internal fun DiagnosticsScreen(state: BrowseState, vm: CatalogViewModel, onCover
             clipboard.setPrimaryClip(ClipData.newPlainText("YProjectJAV diagnostics", state.diagnostics.joinToString("\n")))
         }) { Text("复制日志") } }
         items(state.diagnostics.reversed()) { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
+    }
 }
