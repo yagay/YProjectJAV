@@ -25,7 +25,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     init { open(source.home, remember = false) }
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
     fun home() = open(source.home)
-    fun ranking() = open("https://projectjav.com/mostviewed")
+    fun ranking() = open(_state.value.page?.navigation?.firstOrNull { ProjectSource.groupOf(it.url) == "排行榜" && pageNumber(it.url) == null }?.url ?: "https://projectjav.com/mostviewed")
     fun jump(page: Int) { _state.value.page?.jumpAddress(page)?.let { open(it) } }
     fun search(query: String) {
         val value = query.trim()
@@ -73,7 +73,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (append && old != null) {
                     noProgress = !hasNewCatalogueItems(old, result)
                     val links = (old.navigation + result.navigation).distinctBy { it.url }
-                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, next = result.next?.takeUnless { it in visitedPages })
+                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, linkFilters = result.linkFilters.ifEmpty { old.linkFilters }, controlDiagnostics = (old.controlDiagnostics + result.controlDiagnostics).distinct(), next = result.next?.takeUnless { it in visitedPages })
                 }
                 else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited, _state.value.autoAppendBlocked)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail?.let { loaded ->
@@ -90,6 +90,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 store.saveDirectory(_state.value.directory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size} magnets=${result.detail?.magnets?.size ?: result.entries.sumOf { it.magnets.size }}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")
+                if (result.controlDiagnostics.isNotEmpty()) result.controlDiagnostics.forEach { log("CONTROL ${it.kind}: ${it.label} — ${it.reason}") }
+                log("COVERAGE linkFilters=${result.linkFilters.size} rankingLinks=${result.navigation.count { ProjectSource.groupOf(it.url) == "排行榜" }}")
                 if (noProgress) log("PAGINATION no new records; automatic loading paused")
                 failedAppend = false
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }

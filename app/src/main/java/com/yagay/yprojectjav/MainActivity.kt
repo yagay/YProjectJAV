@@ -80,6 +80,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var coverageOpen by rememberSaveable { mutableStateOf(false) }
     var sortOpen by rememberSaveable { mutableStateOf(false) }
+    var linkFilterKind by rememberSaveable { mutableStateOf("") }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var personalPage by rememberSaveable { mutableStateOf(0) }
     var popularExpanded by rememberSaveable { mutableStateOf(true) }
@@ -151,7 +152,11 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                             val sort = page?.sortControl()
                             val sortLabel = sort?.second?.let { field -> field.options.firstOrNull { it.value in field.selected }?.label }.orEmpty()
                             OutlinedButton(onClick = { if (forms.isEmpty()) coverageOpen = true else { formIndex = 0; filterOpen = true } }, enabled = page != null) { Text("筛选") }
-                            OutlinedButton(onClick = { sortOpen = true }, enabled = sort != null, modifier = Modifier.weight(1f)) { Text(if (sortLabel.isBlank()) "排序" else "排序 · " + sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            OutlinedButton(onClick = { if (sort != null) sortOpen = true else linkFilterKind = FilterKind.SORT.name }, enabled = sort != null || page?.linkFilter(FilterKind.SORT) != null, modifier = Modifier.weight(1f)) { Text(if (sortLabel.isBlank()) "排序" else "排序 · " + sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        val extraLinkFilters = page?.linkFilters.orEmpty().filter { group -> group.kind != FilterKind.SORT && forms.none { form -> form.fields.any { it.kind() == group.kind } } }
+                        if (extraLinkFilters.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            extraLinkFilters.forEach { group -> AssistChip(onClick = { linkFilterKind = group.kind.name }, label = { Text(group.kind.display) }) }
                         }
                         val confirmedTags = page?.popularTags.orEmpty()
                         val shortcuts = confirmedTags.ifEmpty { page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "标签与分类" }.distinctBy { it.url }.take(10) }
@@ -179,10 +184,10 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                         val times = page?.navigation.orEmpty().filter { ProjectSource.groupOf(it.url) == "排行榜" }.distinctBy { it.url }
                         if (page != null) {
                             val current = NavLink(page.heading.ifBlank { "当前排行" }, page.url)
-                            val periods = (listOf(current) + times).distinctBy { it.url }.sortedBy { link -> when { link.label.contains("24") -> 0; link.label.contains("7") -> 1; link.label.contains("30") -> 2; else -> 3 } }
+                            val periods = page.rankingLinks()
                             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(periods) { link ->
-                                    val label = when { link.label.contains("24") -> "24 小时"; link.label.contains("7") -> "7 天"; link.label.contains("30") -> "30 天"; else -> link.label }
+                                    val label = link.label
                                     FilterChip(selected = link.url == page.url, onClick = { if (link.url != page.url) vm.open(link.url) }, label = { Text(label) })
                                 }
                             }
@@ -299,6 +304,16 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
             }
         }
     }
+    val linkGroup = page?.linkFilters?.firstOrNull { it.kind.name == linkFilterKind }
+    if (linkGroup != null) {
+        AlertDialog(onDismissRequest = { linkFilterKind = "" }, title = { Text(linkGroup.kind.display) }, text = {
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(linkGroup.links) { link ->
+                    ListItem(headlineContent = { Text(link.label) }, modifier = Modifier.clickable { linkFilterKind = ""; vm.open(link.url) })
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { linkFilterKind = "" }) { Text("关闭") } })
+    }
     if (sortOpen && page?.sortControl() != null) {
         val (form, field) = page.sortControl()!!
         AlertDialog(onDismissRequest = { sortOpen = false }, title = { Text("排序方式") }, text = {
@@ -311,7 +326,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
         AlertDialog(onDismissRequest = { historyOpen = false }, title = { Text("搜索历史") }, text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(state.searchHistory) { value -> ListItem(headlineContent = { Text(value) }, modifier = Modifier.clickable { query = value; historyOpen = false; tab = 0; vm.search(value) }) }; if (state.searchHistory.isEmpty()) item { Text("没有搜索历史") } } }, confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("关闭") } }, dismissButton = { TextButton(onClick = vm::clearSearchHistory) { Text("清除") } })
     }
     if (coverageOpen && page != null) {
-        AlertDialog(onDismissRequest = { coverageOpen = false }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。") }; items(FilterKind.entries.filter { it != FilterKind.OTHER }) { kind -> Text(kind.display + if (page.forms.any { form -> form.fields.any { it.kind() == kind } }) "：已识别静态字段" else "：未识别可提交字段") }; if (page.unmapped.isNotEmpty()) item { Text("未映射控件", style = MaterialTheme.typography.titleSmall) }; items(page.unmapped) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { coverageOpen = false }) { Text("关闭") } })
+        AlertDialog(onDismissRequest = { coverageOpen = false }, title = { Text("网页接入诊断") }, text = { LazyColumn(Modifier.heightIn(max = 380.dp)) { item { Text("已识别 ${page.forms.size} 张表单、${page.forms.sumOf { it.fields.size }} 个字段。") }; items(FilterKind.entries.filter { it != FilterKind.OTHER }) { kind -> Text(kind.display + when { page.forms.any { form -> form.fields.any { it.kind() == kind } } -> "：已识别静态字段"; page.linkFilter(kind) != null -> "：已识别网页筛选链接"; else -> "：未识别可提交字段" }) }; if (page.unmapped.isNotEmpty()) item { Text("未映射控件", style = MaterialTheme.typography.titleSmall) }; items(page.controlDiagnostics) { value -> ListItem(headlineContent = { Text(value.label) }, supportingContent = { Text(value.kind + " · " + value.reason) }) }; items(page.unmapped.filter { name -> page.controlDiagnostics.none { it.label == name } }) { value -> Text(value, Modifier.padding(vertical = 5.dp)) } } }, confirmButton = { TextButton(onClick = { coverageOpen = false }) { Text("关闭") } })
     }
     if (jumpOpen && page != null) {
         AlertDialog(onDismissRequest = { jumpOpen = false }, title = { Text("跳转页码") }, text = { Column { OutlinedTextField(jumpText, { jumpText = it.filter(Char::isDigit).take(6) }, label = { Text("页码") }, singleLine = true); page.lastPage?.let { Text("当前已发现页码上限：$it") } } }, confirmButton = { TextButton(onClick = { jumpText.toIntOrNull()?.let(vm::jump); jumpOpen = false }, enabled = jumpText.toIntOrNull()?.let { n -> page.jumpAddress(n) != null } == true) { Text("跳转") } }, dismissButton = { TextButton(onClick = { jumpOpen = false }) { Text("取消") } })

@@ -69,3 +69,6 @@ HTTP requests use cancellation-aware OkHttp callbacks, respect the existing HTTP
 
 ## Shared visual components
 CatalogueTheme provides follow-system, light and dark modes saved in settings; system bar icon appearance follows the selected mode. CatalogueSpacing centralizes common padding. CatalogueImage shares aspect ratio, Coil request/crossfade, neutral loading and error states. Metadata actions fit alongside the row on wide layouts and wrap below at smaller widths. Filter sheets respect keyboard and navigation insets. Device-level rendering and performance have not yet been verified.
+
+## Source-driven filter navigation and diagnostics
+Observed same-listing links that change only one supported filter family can supplement static forms without invented query values. Ranking labels preserve the original source labels and pagination links are excluded from period navigation. Diagnostics distinguish unpopulated controls, non-GET forms and other unmapped controls. JavaScript-only lookup endpoints remain unverified; this is not full dynamic filter support.

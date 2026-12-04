@@ -250,6 +250,22 @@ class ProjectSourceTest {
         assertFalse(hasNewCatalogueItems(first, next))
         assertTrue(hasNewCatalogueItems(first, next.copy(entries = next.entries + Entry(base + "movie/example-2", "Example two"))))
     }
+    @Test fun recognizesOnlyObservedFilterLinksPreservingContext() {
+        val url = "https://projectjav.com/?searchTerm=example"
+        val links = listOf(NavLink("Recent", url + "&sort=recent"), NavLink("Week", url + "&updated=week"), NavLink("Different", "https://projectjav.com/?sort=recent"), NavLink("Page", url + "&page=2"))
+        val filters = observedLinkFilters(url, links)
+        assertEquals(setOf(FilterKind.SORT, FilterKind.UPDATED), filters.map { it.kind }.toSet())
+        assertEquals(listOf("Recent"), filters.first { it.kind == FilterKind.SORT }.links.map { it.label })
+    }
+
+    @Test fun describesUnmappedDynamicControlsWithoutGuessingEndpoints() {
+        val url = "https://projectjav.com/"
+        val html = """<form><select name="actor" aria-label="Actor"></select><input name="searchTerm"/></form><a href="/?sort=recent">Recent</a>"""
+        val page = ProjectSource.parse(Jsoup.parse(html, url), url)
+        assertEquals(FilterKind.SORT, page.linkFilters.single().kind)
+        assertTrue(page.controlDiagnostics.any { it.label == "Actor" && it.reason.contains("动态来源未验证") })
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))

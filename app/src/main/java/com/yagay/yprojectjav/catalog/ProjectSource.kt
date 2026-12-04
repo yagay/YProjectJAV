@@ -264,6 +264,20 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
             }.map { element ->
                 clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { element.attr("name").ifBlank { element.id() } } })
             }.filter { it.isNotBlank() }.distinct().take(50)
+            val diagnostics = doc.select("select, input, textarea, [role=combobox], [role=listbox], [role=slider]").filter { element ->
+                element.closest("[disabled]") == null && element.attr("type").lowercase() !in setOf("hidden", "button", "submit", "password")
+            }.mapNotNull { element ->
+                val name = element.attr("name")
+                val title = clean(element.attr("aria-label").ifBlank { element.attr("placeholder").ifBlank { name.ifBlank { element.id() } } }).take(100)
+                val reason = when {
+                    element.tagName() == "select" && element.select("option").isEmpty() -> "无静态候选项，动态来源未验证"
+                    element.closest("form")?.attr("method")?.equals("post", true) == true -> "非 GET 表单，未接入"
+                    name.isBlank() || name !in mappedKeys -> "未识别可提交字段"
+                    else -> return@mapNotNull null
+                }
+                if (title.isBlank()) null else ControlDiagnostic(title, element.attr("role").ifBlank { element.tagName() }, reason)
+            }.distinct().take(60)
+            val linkFilters = observedLinkFilters(url, anchors.filterNot { link -> pages.any { it.url == link.url } })
             val countPattern = Regex("(?i)^[0-9][0-9,]*\\+?\\s+(?:movies|results|items)$")
             val resultCount = doc.select("body *").firstOrNull { it.childrenSize() == 0 && countPattern.matches(clean(it.text())) }?.text()?.let(::clean).orEmpty()
             val featured = if (url.toHttpUrl().encodedPath == "/" && url.toHttpUrl().querySize == 0) {
@@ -273,7 +287,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                     if (a.closest(".video-item") == null && groupOf(address) == "演员" && label.endsWith("Movies >>>", true)) NavLink(label.substringBeforeLast(" Movies", label).trim(), address) else null
                 }
             } else null
-            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured)
+            return CatalogPage(url, allEntries, navigation, next?.takeUnless { it == url }, pages, form, detail, description, forms, unmapped, groups, heading, currentPage, lastPage, popularTags, resultCount, featured, linkFilters, diagnostics)
         }
 
         private fun parseForm(root: Element, url: String): FilterForm? {

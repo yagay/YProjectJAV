@@ -9,7 +9,7 @@ data class NavGroup(val label: String, val links: List<NavLink>)
 data class Option(val label: String, val value: String, val group: String = "")
 data class Filter(val key: String, val label: String, val options: List<Option>, val multiple: Boolean, val selected: Set<String> = emptySet(), val text: Boolean = false, val defaults: Set<String> = selected, val inputType: String = "text", val placeholder: String = "")
 data class FilterForm(val action: String, val fields: List<Filter>, val hidden: Map<String, String>, val label: String = "", val contextUrl: String = action, val preserveKeys: Set<String> = emptySet())
-data class CatalogPage(val url: String, val entries: List<Entry>, val navigation: List<NavLink>, val next: String?, val pages: List<NavLink>, val form: FilterForm?, val detail: Entry? = null, val description: String = "", val forms: List<FilterForm> = listOfNotNull(form), val unmapped: List<String> = emptyList(), val groups: List<NavGroup> = emptyList(), val heading: String = "", val currentPage: Int = 1, val lastPage: Int? = null, val popularTags: List<NavLink> = emptyList(), val resultCount: String = "", val featured: NavLink? = null)
+data class CatalogPage(val url: String, val entries: List<Entry>, val navigation: List<NavLink>, val next: String?, val pages: List<NavLink>, val form: FilterForm?, val detail: Entry? = null, val description: String = "", val forms: List<FilterForm> = listOfNotNull(form), val unmapped: List<String> = emptyList(), val groups: List<NavGroup> = emptyList(), val heading: String = "", val currentPage: Int = 1, val lastPage: Int? = null, val popularTags: List<NavLink> = emptyList(), val resultCount: String = "", val featured: NavLink? = null, val linkFilters: List<LinkFilter> = emptyList(), val controlDiagnostics: List<ControlDiagnostic> = emptyList())
 interface CatalogSource {
     val home: String
     fun search(query: String): String
@@ -123,4 +123,32 @@ fun hasNewCatalogueItems(previous: CatalogPage, next: CatalogPage): Boolean {
     if (previous.entries.isNotEmpty() || next.entries.isNotEmpty()) return false
     val links = directoryLinks(previous.navigation).map { it.url }.toHashSet()
     return directoryLinks(next.navigation).any { it.url !in links }
+}
+
+data class LinkFilter(val kind: FilterKind, val links: List<NavLink>)
+data class ControlDiagnostic(val label: String, val kind: String, val reason: String)
+fun CatalogPage.linkFilter(kind: FilterKind): LinkFilter? = linkFilters.firstOrNull { it.kind == kind }
+
+/** Recognize only links changing one observed filter family on the current path. */
+fun observedLinkFilters(url: String, links: List<NavLink>): List<LinkFilter> {
+    val current = url.toHttpUrlOrNull() ?: return emptyList()
+    fun fields(address: okhttp3.HttpUrl) = address.queryParameterNames.filterNot { it in paginationKeys }.associateWith { address.queryParameterValues(it).map { v -> v.orEmpty() }.sorted() }
+    val before = fields(current)
+    return links.mapNotNull { link ->
+        if (!ProjectSource.isAllowed(link.url)) return@mapNotNull null
+        val target = link.url.toHttpUrlOrNull() ?: return@mapNotNull null
+        if (target.host.removePrefix("www.") != current.host.removePrefix("www.") || target.encodedPath != current.encodedPath) return@mapNotNull null
+        val after = fields(target)
+        val changed = (before.keys + after.keys).filter { before[it] != after[it] }
+        if (changed.isEmpty()) return@mapNotNull null
+        val kinds = changed.map { key -> Filter(key, key, emptyList(), false).kind() }.distinct()
+        val kind = kinds.singleOrNull()?.takeIf { it in setOf(FilterKind.SORT, FilterKind.UPDATED, FilterKind.RATING) } ?: return@mapNotNull null
+        kind to link
+    }.groupBy({ it.first }, { it.second }).map { (kind, options) -> LinkFilter(kind, options.distinctBy { it.url }) }
+}
+
+fun CatalogPage.rankingLinks(): List<NavLink> {
+    val links = navigation.filter { ProjectSource.groupOf(it.url) == "排行榜" && pageNumber(it.url) == null }
+    val current = NavLink(heading.ifBlank { "当前排行" }, url)
+    return (listOf(current) + links).distinctBy { it.url }
 }
