@@ -45,3 +45,6 @@ Native list cards and detail pages now parse explicitly supplied magnet URIs fro
 
 ## Magnet name and manual open
 Prefer explicit visible filename fields or meaningful row/link labels, with decoded dn as fallback. Reject hash-like names and use an honest missing-name label instead of displaying the hash. Full name text wraps without a fixed line limit; copy and manual Android ACTION_VIEW are separate actions. Missing handlers and permission errors display a toast. No automatic launch or download. Tests use synthetic HTML, and the live page's filename selectors and installed handlers require device verification.
+
+## Strict magnet filename precedence
+The decoded URI dn is authoritative when usable. Only explicitly named filename fields are fallback candidates; arbitrary cells, action labels, generic data-name and category/label links are no longer used. Duplicate entries prefer the strongest name source while retaining size/date. Missing names remain missing. Regression fixtures cover category confusion and duplicate name precedence. Live page filename coverage remains unverified.

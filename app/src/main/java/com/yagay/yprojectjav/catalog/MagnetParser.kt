@@ -22,19 +22,23 @@ object MagnetParser {
         return value
     }
 
-    private fun visibleName(row: Element, node: Element): String? {
-        val names = row.select(".torrent-name, .torrent-title, .magnet-name, .file-name, .filename, [data-torrent-name], [data-filename], [data-name], [itemprop=name]")
-        val explicit = names.asSequence().flatMap { e ->
-            sequenceOf(e.attr("data-torrent-name"), e.attr("data-filename"), e.attr("data-name"), e.text(), e.attr("title"))
+    private fun explicitName(row: Element, node: Element): String? {
+        val fields = ".torrent-name, .torrent-title, .magnet-name, .file-name, .filename, [data-torrent-name], [data-filename]"
+        val unrelated = ".category, .categories, .tag, .tags, .badge, .genre, .actress, .maker, [rel=tag]"
+        fun isUnrelated(element: Element): Boolean {
+            if (element.closest(unrelated) != null) return true
+            return element.select("a[href]").any { link ->
+                val href = link.attr("href").lowercase()
+                listOf("/tag/", "/category/", "/actress/", "/maker/").any { it in href }
+            }
+        }
+        val direct = sequenceOf(node.attr("data-torrent-name"), node.attr("data-filename"))
+            .mapNotNull(::validName).firstOrNull()
+        if (direct != null) return direct
+        // Never guess a name from generic table cells, link labels or data-name.
+        return row.select(fields).asSequence().filterNot(::isUnrelated).flatMap { e ->
+            sequenceOf(e.attr("data-torrent-name"), e.attr("data-filename"), e.text())
         }.mapNotNull(::validName).firstOrNull()
-        if (explicit != null) return explicit
-        val labels = sequenceOf(node.attr("data-torrent-name"), node.attr("data-filename"), node.attr("data-name"), node.text(), node.attr("title"), node.attr("aria-label"))
-        labels.mapNotNull(::validName).firstOrNull()?.let { return it }
-        return row.select("td").asSequence().filter { cell ->
-            cell.select("[href^=magnet:], [data-magnet], [data-magnet-url], [data-clipboard-text]").isEmpty()
-        }.mapNotNull { cell -> validName(cell.text()) }
-            .filterNot { sizePattern.containsMatchIn(it) || datePattern.containsMatchIn(it) }
-            .maxByOrNull { it.length }
     }
 
     fun parseUri(raw: String): MagnetItem? {
@@ -53,16 +57,23 @@ object MagnetParser {
 
     fun parse(root: Element, accept: (Element) -> Boolean = { true }): List<MagnetItem> {
         val result = linkedMapOf<String, MagnetItem>()
+        val namePriorities = mutableMapOf<String, Int>()
         root.select("[href], [data-magnet], [data-magnet-url], [data-clipboard-text]").filter(accept).forEach { node ->
             val magnet = listOf("href", "data-magnet", "data-magnet-url", "data-clipboard-text").firstNotNullOfOrNull { parseUri(node.attr(it)) } ?: return@forEach
             val row = node.closest("tr, .torrent-row, .magnet-row") ?: node
             val text = row.text()
             val size = sizePattern.find(text)?.value.orEmpty()
             val date = datePattern.find(text)?.value.orEmpty()
-            val name = visibleName(row, node) ?: magnet.name
+            val name = magnet.name.ifBlank { explicitName(row, node).orEmpty() }
+            val priority = when { magnet.name.isNotBlank() -> 2; name.isNotBlank() -> 1; else -> 0 }
             val item = magnet.copy(name = name, size = size, date = date)
             val old = result[item.identity]
-            result[item.identity] = if (old == null) item else old.copy(name = old.name.ifBlank { item.name }, size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date })
+            val oldPriority = namePriorities[item.identity] ?: -1
+            result[item.identity] = if (old == null) item else {
+                val preferred = if (priority > oldPriority) item else old
+                preferred.copy(size = old.size.ifBlank { item.size }, date = old.date.ifBlank { item.date })
+            }
+            namePriorities[item.identity] = maxOf(priority, oldPriority)
         }
         return result.values.toList()
     }

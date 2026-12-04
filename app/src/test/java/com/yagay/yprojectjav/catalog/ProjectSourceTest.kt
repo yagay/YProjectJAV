@@ -124,6 +124,28 @@ class ProjectSourceTest {
         assertEquals("Example file.zip", MagnetParser.parse(Jsoup.parse(html)).single().name)
     }
 
+    @Test fun magnetDnWinsOverCategoryAndVisibleLabel() {
+        val hash = "c".repeat(40)
+        val uri = "magnet:?xt=urn:btih:$hash&dn=Original%20filename.zip"
+        val html = """<table><tr><td class="torrent-name">Incorrect visible text</td><td><a href="/tag/example">Long category label</a></td><td><a href="${uri.replace("&", "&amp;")}">Another category</a></td></tr></table>"""
+        assertEquals("Original filename.zip", MagnetParser.parse(Jsoup.parse(html)).single().name)
+    }
+
+    @Test fun neverUsesGenericCategoryAsMissingName() {
+        val uri = "magnet:?xt=urn:btih:" + "d".repeat(40)
+        val html = """<table><tr><td><a href="/category/example">Category title</a></td><td data-name="Wrong category">Another category</td><td><a href="$uri" title="Category name">Label</a></td></tr></table>"""
+        assertEquals("", MagnetParser.parse(Jsoup.parse(html)).single().name)
+    }
+
+    @Test fun duplicateWithDnReplacesWeakerNameAndKeepsMetadata() {
+        val uri = "magnet:?xt=urn:btih:" + "e".repeat(40)
+        val html = """<table><tr><td class="torrent-name">Fallback file.zip</td><td>2 GB</td><td><a href="$uri">Copy</a></td></tr><tr><td><a href="$uri&amp;dn=Actual%20file.zip">Open</a></td></tr></table>"""
+        val item = MagnetParser.parse(Jsoup.parse(html)).single()
+        assertEquals("Actual file.zip", item.name)
+        assertEquals("2 GB", item.size)
+        assertTrue(item.uri.contains("dn=Actual"))
+    }
+
     @Test fun rejectsForeignAndInsecureUrls() {
         assertFalse(ProjectSource.isAllowed("https://projectjav.com.example.org/"))
         assertFalse(ProjectSource.isAllowed("http://projectjav.com/"))
