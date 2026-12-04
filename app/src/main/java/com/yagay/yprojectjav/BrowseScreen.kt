@@ -331,7 +331,9 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
             if (entry.magnets.isNotEmpty()) {
                 var showMagnets by rememberSaveable(entry.url) { mutableStateOf(full) }
                 HorizontalDivider()
-                TextButton(onClick = { showMagnets = !showMagnets }) { Text("磁力链接 (${entry.magnets.size}) " + if (showMagnets) "▴" else "▾") }
+                val mirror=LocalY115Mirror.current
+                val ownedCount=entry.magnets.count{mirror.status(it.identity)!=null}
+                TextButton(onClick = { showMagnets = !showMagnets }) { Text("磁力链接 (${entry.magnets.size})"+(if(ownedCount>0)" · 115 已有 $ownedCount" else "")+" "+if (showMagnets) "▴" else "▾") }
                 if (showMagnets) entry.magnets.forEach { magnet -> MagnetRow(magnet, compact = true) }
             }
         }
@@ -342,6 +344,7 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 @Composable
 private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
     val context = LocalContext.current
+    val owned=LocalY115Mirror.current.status(magnet.identity)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val metadata: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
@@ -350,6 +353,10 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            if(owned!=null) Surface(color=MaterialTheme.colorScheme.tertiaryContainer,shape=MaterialTheme.shapes.small){
+                Text(when(owned){"played"->"115 已播放";"saved"->"115 已保存";else->"115 已有"},
+                    Modifier.padding(horizontal=6.dp,vertical=2.dp),color=MaterialTheme.colorScheme.onTertiaryContainer,style=MaterialTheme.typography.labelMedium)
+            }
             Text(magnet.size.ifBlank { "—" }, style = MaterialTheme.typography.labelMedium)
             magnet.seeds?.let { Text("S: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
             magnet.peers?.let { Text("L: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -368,13 +375,16 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
             TextButton(onClick = {
                 try {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnet.uri))
-                    context.startActivity(intent)
+                    if(owned!=null){
+                        try{context.startActivity(Intent(intent).setPackage("com.yagay.y115"))}
+                        catch(_:ActivityNotFoundException){context.startActivity(intent)}
+                    } else context.startActivity(intent)
                 } catch (_: ActivityNotFoundException) {
                     Toast.makeText(context, "没有支持磁力链接的应用，请先复制链接", Toast.LENGTH_LONG).show()
                 } catch (_: SecurityException) {
                     Toast.makeText(context, "无法打开此链接，请复制后手动打开", Toast.LENGTH_LONG).show()
                 }
-            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("打开") }
+            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(if(owned!=null)"115 打开" else "打开") }
         }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {

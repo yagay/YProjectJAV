@@ -17,6 +17,15 @@ import kotlinx.coroutines.launch
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val source = ProjectSource(java.io.File(app.cacheDir, "catalog-http"))
     private val store = Store(app)
+    private val mirror = Y115Mirror(app)
+    private val _y115 = MutableStateFlow(mirror.initial())
+    val y115 = _y115.asStateFlow()
+    private var mirrorJob: Job? = null
+    private var hasResumed = false
+    private var mirrorObserverRegistered = false
+    private val mirrorObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange:Boolean) { syncY115() }
+    }
     private data class NavigationSnapshot(val page: CatalogPage, val root: String, val visited: Set<String>, val autoAppendBlocked: Boolean)
     private val back = ArrayDeque<NavigationSnapshot>()
     private var request: Job? = null
@@ -48,10 +57,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             connectivity?.let { it.registerDefaultNetworkCallback(connectionCallback); true } ?: false
         }.getOrDefault(false)
         updateConnection()
+        mirrorObserverRegistered = runCatching { app.contentResolver.registerContentObserver(Y115Mirror.URI, false, mirrorObserver); true }.getOrDefault(false)
         open(source.home, remember = false)
     }
     override fun onCleared() {
         if (callbackRegistered) runCatching { connectivity?.unregisterNetworkCallback(connectionCallback) }
+        if (mirrorObserverRegistered) runCatching { getApplication<Application>().contentResolver.unregisterContentObserver(mirrorObserver) }
         super.onCleared()
     }
     private fun log(message: String) { _state.value = _state.value.copy(diagnostics = (_state.value.diagnostics + message).takeLast(100)) }
@@ -93,8 +104,42 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun filter(form: FilterForm, values: Map<String, Set<String>>) = open(source.apply(form, values))
     fun next() { _state.value.page?.next?.let { open(it, append = true) } }
     fun refresh() {
+        if(_y115.value.refresh) syncY115()
         val s = _state.value
         open(refreshAddress(s.browseRoot, s.page?.url, s.target, source.home), remember = false, refresh = true)
+    }
+    fun onAppResumed(){
+        val s=_y115.value
+        if((!hasResumed&&s.startup)||(hasResumed&&s.resume))syncY115()
+        hasResumed=true
+    }
+    private var pendingMirrorSync=false
+    fun syncY115(){
+        if(!_y115.value.enabled)return
+        if(mirrorJob?.isActive==true){pendingMirrorSync=true;return}
+        mirrorJob=viewModelScope.launch{
+            do{
+                pendingMirrorSync=false
+                val before=_y115.value
+                _y115.value=before.copy(syncing=true)
+                val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){mirror.synchronize(before)}
+                val latest=_y115.value
+                _y115.value=result.copy(enabled=latest.enabled,startup=latest.startup,refresh=latest.refresh,resume=latest.resume,
+                    live=result.live&&latest.enabled)
+            }while(pendingMirrorSync&&_y115.value.enabled)
+        }
+    }
+    fun y115Preference(key:String,value:Boolean){
+        mirror.preference(key,value)
+        val s=_y115.value
+        _y115.value=when(key){
+            "enabled"->s.copy(enabled=value,live=s.live&&value,message=if(value)"等待同步" else "联动已关闭")
+            "startup"->s.copy(startup=value)
+            "refresh"->s.copy(refresh=value)
+            "resume"->s.copy(resume=value)
+            else->s
+        }
+        if(key=="enabled"&&value)syncY115()
     }
     fun retry() {
         val s = _state.value

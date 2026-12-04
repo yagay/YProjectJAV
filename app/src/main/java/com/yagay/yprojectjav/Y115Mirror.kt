@@ -1,0 +1,112 @@
+package com.yagay.yprojectjav
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.yagay.yprojectjav.catalog.Btih
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Y115Resource(val status:String,val verifiedAt:Long)
+data class Y115Snapshot(
+    val version:String="",
+    val entries:Map<String,Y115Resource> = emptyMap(),
+    val syncedAt:Long=0L,
+    val rebuiltAt:Long=0L
+)
+data class Y115MirrorState(
+    val snapshot:Y115Snapshot=Y115Snapshot(),
+    val live:Boolean=false,
+    val syncing:Boolean=false,
+    val message:String="尚未同步",
+    val enabled:Boolean=true,
+    val startup:Boolean=true,
+    val refresh:Boolean=true,
+    val resume:Boolean=true
+){
+    fun status(identity:String,now:Long=System.currentTimeMillis()):String?{
+        if(!enabled||!live||now-snapshot.syncedAt !in 0..Y115Mirror.MAX_AGE)return null
+        val key=Btih.normalize(identity)?:return null
+        val entry=snapshot.entries[key]?:return null
+        return entry.status.takeIf{now-entry.verifiedAt in 0..Y115Mirror.MAX_AGE}
+    }
+}
+val LocalY115Mirror=staticCompositionLocalOf{Y115MirrorState()}
+
+/** All catalogue rows use one immutable local snapshot; never a per-row provider call. */
+class Y115Mirror(context:Context){
+    private val app=context.applicationContext
+    private val prefs=app.getSharedPreferences("y115_mirror_v1",0)
+    fun initial():Y115MirrorState=Y115MirrorState(
+        snapshot=read(),
+        enabled=prefs.getBoolean("enabled",true),
+        startup=prefs.getBoolean("startup",true),
+        refresh=prefs.getBoolean("refresh",true),
+        resume=prefs.getBoolean("resume",true)
+    )
+    fun preference(key:String,value:Boolean){prefs.edit().putBoolean(key,value).apply()}
+    private fun read():Y115Snapshot=runCatching {
+        val root=JSONObject(prefs.getString("snapshot","").orEmpty())
+        val rows=root.getJSONArray("rows")
+        val entries=HashMap<String,Y115Resource>()
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONArray(i)
+            val hash=Btih.normalize(row.getString(0))?:continue
+            val status=row.getString(1)
+            if(status in STATUSES)entries[hash]=Y115Resource(status,row.getLong(2))
+        }
+        Y115Snapshot(root.getString("version"),entries,root.getLong("syncedAt"),root.optLong("rebuiltAt"))
+    }.getOrDefault(Y115Snapshot())
+    private fun write(snapshot:Y115Snapshot){
+        val array=JSONArray()
+        snapshot.entries.forEach{(hash,entry)->array.put(JSONArray().put(hash).put(entry.status).put(entry.verifiedAt))}
+        val root=JSONObject().put("version",snapshot.version).put("syncedAt",snapshot.syncedAt).put("rebuiltAt",snapshot.rebuiltAt).put("rows",array)
+        check(prefs.edit().putString("snapshot",root.toString()).commit()){"Cannot persist Y115 snapshot"}
+    }
+    private fun clear(){prefs.edit().remove("snapshot").commit()}
+    fun synchronize(previous:Y115MirrorState):Y115MirrorState{
+        val now=System.currentTimeMillis()
+        val uri=URI.buildUpon().apply{if(previous.snapshot.version.isNotBlank())appendQueryParameter("version",previous.snapshot.version)}.build()
+        return try{
+            app.contentResolver.query(uri,null,null,null,null)?.use{cursor->
+                check(cursor.moveToFirst()&&cursor.getString(0).isEmpty()){"Invalid snapshot header"}
+                val state=cursor.getString(1)
+                val rebuilt=cursor.getLong(2)
+                val version=cursor.getString(3)
+                if(state=="disabled"||state=="unavailable"){
+                    clear()
+                    return previous.copy(snapshot=Y115Snapshot(),live=false,syncing=false,message=if(state=="disabled")"请在 Y115 高级设置授权磁力索引联动" else "Y115 尚未登录或正在初始化")
+                }
+                check(version.matches(Regex("[0-9a-f]{64}")))
+                val snapshot=if(state=="unchanged"){
+                    check(previous.snapshot.version==version)
+                    previous.snapshot.copy(syncedAt=now,rebuiltAt=rebuilt)
+                }else{
+                    check(state=="ready")
+                    val entries=HashMap<String,Y115Resource>()
+                    while(cursor.moveToNext()){
+                        val hash=Btih.normalize(cursor.getString(0))?:error("Invalid hash")
+                        val location=cursor.getString(1)
+                        val verified=cursor.getLong(2)
+                        check(location in STATUSES&&cursor.getString(3)==version)
+                        val prior=entries[hash]
+                        if(prior==null||rank(location)>rank(prior.status)||location==prior.status&&verified>prior.verifiedAt)entries[hash]=Y115Resource(location,verified)
+                        check(entries.size<=200000){"Index too large"}
+                    }
+                    Y115Snapshot(version,entries,now,rebuilt)
+                }
+                write(snapshot)
+                previous.copy(snapshot=snapshot,live=true,syncing=false,message=if(rebuilt==0L)"已同步；Y115 初始索引可能仍在建立" else "已同步")
+            }?:previous.copy(live=false,syncing=false,message="无法读取 Y115 索引")
+        }catch(e:Exception){
+            // Keep the historical local snapshot for diagnostics, but never label an unverified account as owned.
+            previous.copy(live=false,syncing=false,message="Y115 未安装、未授权或暂时不可用")
+        }
+    }
+    companion object{
+        val URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/snapshot")
+        const val MAX_AGE=24L*60*60*1000
+        private val STATUSES=setOf("temp","played","saved")
+        private fun rank(status:String)=when(status){"saved"->3;"played"->2;else->1}
+    }
+}
