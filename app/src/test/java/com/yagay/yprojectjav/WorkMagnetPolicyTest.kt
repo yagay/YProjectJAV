@@ -75,4 +75,12 @@ class WorkMagnetPolicyTest{
         assertEquals(2,merged.size)
         assertTrue(WorkMagnetPolicy.isOwned(entry.copy(magnets=merged),emptyMap(),live,now))
     }
+    @Test fun cachedMetadataUsedByBothRowAndCoverAfterRefresh(){
+        val fresh=entry.copy(magnets=listOf(magnet(hash)))
+        val known=mapOf("/movie/example" to setOf(hash))
+        assertTrue(WorkMagnetPolicy.rowStatus(fresh.magnets.single(),live,now,known.getValue("/movie/example")).qualifiedOwned)
+        assertTrue(WorkMagnetPolicy.hasQualifiedVariant(fresh,known))
+        assertTrue(WorkMagnetPolicy.isOwned(fresh,known,live,now))
+        assertFalse(WorkMagnetPolicy.isOwned(fresh,known,live.copy(live=false),now))
+    }
 }

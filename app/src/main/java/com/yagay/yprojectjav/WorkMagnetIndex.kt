@@ -31,7 +31,7 @@ internal object WorkMagnetPolicy {
         val qualifiedOwned:Boolean get()=variant&&ownership!=null
     }
     fun rowStatus(magnet:MagnetItem,mirror:Y115MirrorState,now:Long=System.currentTimeMillis(),knownHashes:Set<String> = emptySet())=
-        RowStatus(isQualifiedVariant(magnet.variant)||Btih.normalize(magnet.identity) in knownHashes,mirror.status(magnet.identity,now))
+        RowStatus(isQualifiedVariant(magnet.variant)||Btih.normalize(magnet.identity)?.let{it in knownHashes}==true,mirror.status(magnet.identity,now))
 
     // Prefer explicit variant metadata on either observation of the same canonical hash.
     fun mergeMagnetRows(primary:List<MagnetItem>,previous:List<MagnetItem>):List<MagnetItem>{
@@ -62,7 +62,7 @@ internal object WorkMagnetPolicy {
         val knownCount=known[key].orEmpty().size
         AppDiagnostics.changed("cover."+where,id,"validKey" to (key!=null),"rows" to rows.size,
             "qualified" to rows.count{isQualifiedVariant(it.variant)},"owned" to rows.count{mirror.status(it.identity,now)!=null},
-            "cached" to knownCount,"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,known,mirror,now),
+            "cached" to knownCount,"cachedMatched" to known[key].orEmpty().count{mirror.status(it,now)!=null},"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,known,mirror,now),
             "live" to mirror.live)
         if(where=="detail")rows.take(100).forEach{magnet->
             val match=mirror.match(magnet.identity,now)

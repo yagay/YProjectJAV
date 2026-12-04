@@ -197,7 +197,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel()) {
                                 if (page.description.isNotBlank()) item { HorizontalDivider(); Text("简介", style = MaterialTheme.typography.titleMedium); Text(page.description) }
                                 item { HorizontalDivider(); Text("磁力链接 (${detail.magnets.size})", style = MaterialTheme.typography.titleMedium) }
                                 if (detail.magnets.isEmpty()) item { Text("当前页面未解析到磁力链接", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                items(detail.magnets, key = { "magnet:" + it.identity }) { magnet -> MagnetRow(magnet) }
+                                items(detail.magnets, key = { "magnet:" + it.identity }) { magnet -> MagnetRow(magnet,workUrl=detail.url) }
                                 val groups = detail.related.filter { it.isDirectory() }.distinctBy { it.url }.groupBy { ProjectSource.groupOf(it.url).orEmpty() }
                                 groups.forEach { (label, links) ->
                                     item { HorizontalDivider(); Text(label, style = MaterialTheme.typography.titleMedium) }
@@ -372,7 +372,7 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
                 val mirror=LocalY115Mirror.current
                 val ownedCount=entry.magnets.count{mirror.status(it.identity)!=null}
                 TextButton(onClick = { showMagnets = !showMagnets }) { Text("磁力链接 (${entry.magnets.size})"+(if(ownedCount>0)" · 115 已有 $ownedCount" else "")+" "+if (showMagnets) "▴" else "▾") }
-                if (showMagnets) entry.magnets.forEach { magnet -> MagnetRow(magnet, compact = true) }
+                if (showMagnets) entry.magnets.forEach { magnet -> MagnetRow(magnet, compact = true, workUrl=entry.url) }
             }
         }
     }
@@ -380,9 +380,10 @@ private fun EntryCard(entry: Entry, favorite: Boolean, open: () -> Unit, toggle:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
+private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:String) {
     val context = LocalContext.current
-    val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current)
+    val known=LocalWorkMagnetHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty()
+    val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current,knownHashes=known)
     val owned=rowStatus.ownership
     LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,LocalY115Mirror.current.live){
         AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"owned" to (owned?:"none"))
@@ -403,7 +404,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false) {
             magnet.seeds?.let { Text("S: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
             magnet.peers?.let { Text("L: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (magnet.date.isNotBlank()) Text(magnet.date, style = MaterialTheme.typography.labelMedium)
-            if (magnet.variant.isNotBlank()) Text(if(rowStatus.variant)WorkMagnetPolicy.VARIANT_LABEL else magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            if (rowStatus.variant||magnet.variant.isNotBlank()) Text(if(rowStatus.variant)WorkMagnetPolicy.VARIANT_LABEL else magnet.variant, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
         if (magnet.name.isNotBlank()) Text(magnet.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
