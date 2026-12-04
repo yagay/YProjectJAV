@@ -117,7 +117,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
 
     suspend fun inspectScripts(page: CatalogPage): String = withContext(Dispatchers.IO) {
         val report = StringBuilder(page.inspection)
-        report.appendLine().appendLine("Static script inspection v1 — candidates only, not verified calls")
+        report.appendLine().appendLine("Static script inspection v2 — candidates only, not verified calls")
         report.appendLine("inlineCandidates=" + page.inlineFindings.size)
         page.inlineFindings.forEach { report.appendLine("inline: " + it) }
         val urls = page.scriptUrls.filter { isAllowed(it) }.distinct().take(ScriptInspector.MAX_FILES)
@@ -131,6 +131,7 @@ class ProjectSource(cacheDir: File? = null) : CatalogSource {
                 }
                 check(reply.code in 200..299 && reply.html != null) { "Script redirect or empty response" }
                 val findings = ScriptInspector.scan(reply.html, page.url)
+                report.appendLine("status=read; bytes=" + reply.html.toByteArray(Charsets.UTF_8).size)
                 report.appendLine("candidates=" + findings.size)
                 findings.forEach { report.appendLine(it) }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {

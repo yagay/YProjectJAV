@@ -5,7 +5,7 @@ import org.jsoup.nodes.Document
 
 /** Static inspection only. Never executes JavaScript or calls discovered endpoints. */
 object ScriptInspector {
-    const val MAX_FILES = 6
+    const val MAX_FILES = 12
     const val MAX_BYTES = 512L * 1024
     private const val MAX_MATCHES = 60
     private val calls = listOf(
@@ -16,14 +16,33 @@ object ScriptInspector {
     )
     private val safeKey = Regex("[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 
-    fun scriptUrls(doc: Document): List<String> =
-        doc.select("script[src]").mapNotNull { script ->
-            val url = script.absUrl("src").toHttpUrlOrNull() ?: return@mapNotNull null
-            if (!ProjectSource.isAllowed(url.toString()) || !url.encodedPath.endsWith(".js", true)) return@mapNotNull null
-            // Only query-free, same-site static resource addresses. Do not forward arbitrary parameters.
-            if (url.querySize != 0) return@mapNotNull null
-            url.newBuilder().fragment(null).build().toString()
-        }.distinct().take(MAX_FILES)
+    private val versionKeys = setOf("v", "ver", "version", "rev", "hash", "t", "ts", "timestamp", "_", "cache", "cachebust")
+    private val versionValue = Regex("[A-Za-z0-9_.~-]{0,128}")
+
+    data class ResourceDecision(val url: String?, val label: String, val status: String)
+
+    fun resourceDecisions(doc: Document): List<ResourceDecision> =
+        doc.select("script[src]").take(80).map { script ->
+            val url = script.absUrl("src").toHttpUrlOrNull()
+            if (url == null || !ProjectSource.isAllowed(url.toString())) {
+                ResourceDecision(null, "[external or invalid]", "skipped origin")
+            } else {
+                val label = resourceLabel(url.toString())
+                val path = url.encodedPath.lowercase()
+                when {
+                    path.startsWith("/cdn-cgi/") -> ResourceDecision(null, label, "skipped infrastructure")
+                    !path.endsWith(".js") && !path.endsWith(".mjs") -> ResourceDecision(null, label, "skipped non-script suffix")
+                    url.queryParameterNames.any { key ->
+                        key.lowercase() !in versionKeys || url.queryParameterValues(key).any { value -> value == null || !versionValue.matches(value) }
+                    } -> ResourceDecision(null, label, "skipped non-version query")
+                    else -> ResourceDecision(url.newBuilder().fragment(null).build().toString(), label, "eligible")
+                }
+            }
+        }
+
+    fun scriptUrls(doc: Document): List<String> = resourceDecisions(doc).mapNotNull { it.url }
+        .distinct().sortedBy { if (it.toHttpUrlOrNull()?.encodedPath?.startsWith("/scripts/") == true) 0 else 1 }
+        .take(MAX_FILES)
 
     private fun routeFamily(address: String): String {
         val url = address.toHttpUrlOrNull() ?: return "[unresolved]"
@@ -54,5 +73,11 @@ object ScriptInspector {
             scan(script.data().take(64 * 1024), pageUrl)
         }.distinct().take(MAX_MATCHES)
 
-    fun resourceLabel(url: String): String = routeFamily(url)
+    fun resourceLabel(url: String): String {
+        val address = url.toHttpUrlOrNull() ?: return "[invalid]"
+        if (!ProjectSource.isAllowed(url)) return "[external]"
+        val filename = address.pathSegments.lastOrNull().orEmpty()
+        return routeFamily(url) + " file=" + (filename.takeIf { safeKey.matches(it) } ?: "[redacted]") +
+            " queryKeys=" + address.queryParameterNames.filter { safeKey.matches(it) }.sorted().joinToString(",")
+    }
 }

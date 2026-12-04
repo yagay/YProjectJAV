@@ -20,6 +20,15 @@ class ScriptInspectorTest {
         assertFalse(report.contains("secret"))
         assertFalse(report.contains("external"))
     }
+    @Test fun acceptsVersionedPublicScriptsButSkipsInfrastructureAndSensitiveQueries() {
+        val doc = Jsoup.parse("""<script src="/cdn-cgi/example.js"></script><script src="/scripts/app.js?v=abc123"></script><script src="/scripts/filters.mjs?version=2.0"></script><script src="/scripts/private.js?token=secret"></script>""", base)
+        assertEquals(listOf(base + "scripts/app.js?v=abc123", base + "scripts/filters.mjs?version=2.0"), ScriptInspector.scriptUrls(doc))
+        val report = ScriptInspector.resourceDecisions(doc).joinToString("\n") { it.label + " " + it.status }
+        assertTrue(report.contains("skipped infrastructure"))
+        assertTrue(report.contains("skipped non-version query"))
+        assertFalse(report.contains("secret"))
+        assertFalse(report.contains("abc123"))
+    }
     @Test fun capsResourceCount() {
         val doc = Jsoup.parse((1..20).joinToString("") { """<script src="/static/s$it.js"></script>""" }, base)
         assertEquals(ScriptInspector.MAX_FILES, ScriptInspector.scriptUrls(doc).size)

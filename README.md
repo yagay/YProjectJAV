@@ -78,3 +78,6 @@ The diagnostics screen can save a local TXT containing bounded form/control iden
 
 ## Static public script inspection
 The diagnostics screen offers an explicit, cancellable static inspection action and a separate TXT export. At most six same-site, query-free .js resources (512 KiB each, 8-second per-file timeout) are read. Literal fetch/XHR/Ajax/axios declarations and parameter names are reported as unverified candidates with coarse route families. Inline script excerpts are scanned locally and not exported. External scripts, redirects, query-bearing resource URLs, and unexpected content types are skipped. No scripts are executed and no candidate endpoint is called. Static heuristics cannot establish dynamically constructed URLs, methods, response formats or full dynamic feature coverage. Tests are synthetic.
+
+## Script inspection v2
+The first device report showed six site-script references but only two infrastructure scripts were eligible. The inspector now excludes infrastructure scripts, prioritizes the site's declared /scripts/ resources, accepts .js/.mjs with bounded cache-version parameters, records per-reference eligibility and read sizes, and raises the file cap to 12. Other query-bearing URLs remain excluded. Exported labels omit query values. This is static diagnostic collection only; it does not implement dynamic filtering or execute scripts.

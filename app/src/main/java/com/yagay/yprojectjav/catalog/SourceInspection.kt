@@ -18,7 +18,7 @@ object SourceInspection {
     }
 
     fun inspect(doc: Document, pageUrl: String): String = buildString {
-        appendLine("YProjectJAV source structure v1")
+        appendLine("YProjectJAV source structure v2")
         appendLine("route=" + route(pageUrl))
         doc.select("form").take(40).forEachIndexed { index, form ->
             appendLine("form[$index] method=" + identifier(form.attr("method").ifBlank { "get" }) +
@@ -48,7 +48,7 @@ object SourceInspection {
         }
         val scripts = doc.select("script[src]")
         appendLine("externalScripts=" + scripts.size)
-        scripts.take(40).forEach { appendLine("script=" + route(it.absUrl("src"))) }
+        ScriptInspector.resourceDecisions(doc).forEach { entry -> appendLine("script=" + entry.label + " status=" + entry.status) }
         appendLine("inlineScriptCount=" + doc.select("script:not([src])").size)
         appendLine("No query values, option values, page content, credentials or script bodies included.")
     }.take(24000)
