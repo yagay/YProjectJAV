@@ -4,6 +4,9 @@ import android.content.Context
 import com.yagay.yprojectjav.catalog.Btih
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -23,62 +26,119 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-/** Metadata only. No local DHT, cloud task submission, tracker requests or media download. */
+/** A confirmed positive or verified negative is permanent; an unavailable result expires. */
 internal class OnlineLtxResolver(context:Context) {
     private val prefs=context.applicationContext.getSharedPreferences("online_ltx_hash_v1",Context.MODE_PRIVATE)
-    private val gate=Semaphore(2)
+    private val fastGate=Semaphore(12)
+    private val circuit=OnlineLtxCircuit()
     private val client=OkHttpClient.Builder()
-        .connectTimeout(4,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS)
-        .callTimeout(30,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+        .connectTimeout(3,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS)
+        .callTimeout(18,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build()
 
-    suspend fun resolve(identity:String):Boolean=gate.withPermit {
-        val hash=Btih.normalize(identity)?:return@withPermit false
-        val cached=prefs.getLong(hash,0)
-        if(cached==1L)return@withPermit true
-        if(cached==2L)return@withPermit false
-        if(cached>2L && System.currentTimeMillis()-cached in 0 until RETRY_MS)return@withPermit false
-        val result=try{
-            val torrent=request(Request.Builder().url("https://itorrents.net/torrent/"+hash.uppercase(Locale.ROOT)+".torrent").get().build(),4)
-            val fast=torrent?.let{TorrentLtxEvidence.inspect(it,hash)}
-            if(fast!=null) {
-                AppDiagnostics.event("ltx.online","source" to "itorrents","result" to if(fast)"ltx" else "negative")
-                if(fast)1L else 2L
-            } else {
-                val body=JSONObject().put("query",hash).toString().toRequestBody("application/json".toMediaType())
-                val data=request(Request.Builder().url("https://torrentmeta.fly.dev/").post(body).build(),30)
-                val hit=data?.let{OnlineLtxResponse.inspect(it,hash)}
-                AppDiagnostics.event("ltx.online","source" to "torrent_metadata","result" to when(hit){true->"ltx";false->"negative";null->"unavailable"})
-                if(hit==true)1L else System.currentTimeMillis()
-            }
-        }catch(e:CancellationException){throw e}
-        catch(e:Exception){AppDiagnostics.error("ltx.online_error",e);System.currentTimeMillis()}
-        // Confirmed positives survive restarts; only exact hash-verified negatives are permanent.
-        withContext(Dispatchers.IO){prefs.edit().putLong(hash,result).commit()}
-        result==1L
+    fun cached(hash:String):Boolean?=when(prefs.getLong(hash,0L)){1L->true;2L->false;else->null}
+    fun retryLater(hash:String,now:Long=System.currentTimeMillis()):Boolean {
+        val value=prefs.getLong(hash,0L)
+        return value>2L && now-value in 0 until RETRY_MS
     }
-    private suspend fun request(request:Request,seconds:Long):ByteArray?=suspendCancellableCoroutine{cont->
+    private suspend fun save(hash:String,value:Long)=withContext(Dispatchers.IO){
+        if(cached(hash)==null)prefs.edit().putLong(hash,value).apply()
+    }
+
+    /** Independent fast cache tier. First hash-verified result wins; cancel redundant requests. */
+    suspend fun fast(hash:String):Boolean? {
+        cached(hash)?.let{return it}
+        val upper=hash.uppercase(Locale.ROOT)
+        val sources=listOf(
+            "itorrents" to "https://itorrents.net/torrent/$upper.torrent",
+            "torrage" to "https://torrage.info/torrent.php?h=$upper",
+            "btcache" to "https://btcache.me/torrent/$upper"
+        )
+        val hit=coroutineScope{
+            val results=Channel<Boolean?>(sources.size)
+            val jobs=sources.map{(name,url)->launch{
+                val result=fastGate.withPermit{
+                    lookup(name,Request.Builder().url(url).get().build(),3L){TorrentLtxEvidence.inspect(it,hash)}
+                }
+                results.send(result)
+            }}
+            var found:Boolean?=null
+            try{
+                repeat(sources.size){
+                    if(found==null)found=results.receive()
+                }
+                found
+            }finally{jobs.forEach{it.cancel()};results.cancel()}
+        }
+        if(hit!=null)save(hash,if(hit)1L else 2L)
+        return hit
+    }
+
+    /** Slower realtime service, scheduled separately. Unverified negatives only suppress retries temporarily. */
+    suspend fun slow(hash:String):Boolean? {
+        cached(hash)?.let{return it}
+        if(retryLater(hash))return null
+        if(circuit.blocked("torrent_metadata",android.os.SystemClock.elapsedRealtime()))return null
+        val body=JSONObject().put("query","magnet:?xt=urn:btih:$hash").toString().toRequestBody("application/json".toMediaType())
+        val hit=lookup("torrent_metadata",Request.Builder().url("https://torrentmeta.fly.dev/").post(body).build(),18L){
+            OnlineLtxResponse.inspect(it,hash)
+        }
+        save(hash,if(hit==true)1L else System.currentTimeMillis())
+        return hit
+    }
+
+    private suspend fun lookup(source:String,request:Request,seconds:Long,inspect:(ByteArray)->Boolean?):Boolean? {
+        val start=android.os.SystemClock.elapsedRealtime()
+        if(circuit.blocked(source,start))return null
+        val response=fetch(request,seconds)
+        val result=response.data?.let{runCatching{inspect(it)}.getOrNull()}
+        val bad=response.code==429||response.code==403||response.code==401||response.code in 500..599||response.error=="timeout"||response.error=="network"||
+            (source=="torrent_metadata"&&response.code in 200..299&&result==null)
+        circuit.finish(source,bad,android.os.SystemClock.elapsedRealtime())
+        AppDiagnostics.event("ltx.online","source" to source,"http" to response.code,
+            "ms" to (android.os.SystemClock.elapsedRealtime()-start),
+            "reason" to (response.error?:if(result==null&&response.code in 200..299)"invalid_or_missing_metadata" else "response"),
+            "result" to when(result){true->"ltx";false->"negative";null->"unavailable"})
+        return result
+    }
+    private data class Reply(val code:Int=0,val data:ByteArray?=null,val error:String?=null)
+    private suspend fun fetch(request:Request,seconds:Long):Reply=suspendCancellableCoroutine{cont->
         val call=client.newCall(request)
         call.timeout().timeout(seconds,TimeUnit.SECONDS)
         cont.invokeOnCancellation{call.cancel()}
         call.enqueue(object:Callback{
-            override fun onFailure(call:Call,e:IOException){if(cont.isActive)cont.resume(null)}
+            override fun onFailure(call:Call,e:IOException){
+                if(cont.isActive)cont.resume(Reply(error=if(e is java.io.InterruptedIOException)"timeout" else "network"))
+            }
             override fun onResponse(call:Call,response:Response){
-                val data=runCatching{response.use{r->
-                    if(!r.isSuccessful)return@use null
-                    val b=r.body?:return@use null
-                    if(b.contentLength()>MAX_BYTES)return@use null
-                    val source=b.source()
-                    if(source.request(MAX_BYTES+1))return@use null
-                    source.readByteArray()
-                }}.getOrNull()
-                if(cont.isActive)cont.resume(data)
+                val reply=try{response.use{r->
+                    if(!r.isSuccessful)return@use Reply(r.code,error="http")
+                    val b=r.body?:return@use Reply(r.code,error="empty")
+                    if(b.contentLength()>MAX_BYTES)return@use Reply(r.code,error="oversize")
+                    val buffer=b.source()
+                    if(buffer.request(MAX_BYTES+1))return@use Reply(r.code,error="oversize")
+                    Reply(r.code,buffer.readByteArray())
+                }}catch(e:IOException){Reply(response.code,error=if(e is java.io.InterruptedIOException)"timeout" else "network")}
+                if(cont.isActive)cont.resume(reply)
             }
         })
     }
     companion object{
         private const val MAX_BYTES=5L*1024*1024
         private const val RETRY_MS=24L*60*60*1000
+    }
+}
+
+/** Do not trip on ordinary cache misses. Rate limits and repeated transport/service failures cool down per source. */
+internal class OnlineLtxCircuit {
+    private data class State(val failures:Int=0,val until:Long=0L)
+    private val states=HashMap<String,State>()
+    @Synchronized fun blocked(source:String,now:Long)=states[source]?.until?.let{it>now}==true
+    @Synchronized fun finish(source:String,bad:Boolean,now:Long){
+        val old=states[source]?:State()
+        if(old.until>now)return
+        val count=if(bad)(if(old.until>0L)0 else old.failures)+1 else 0
+        states[source]=if(count>=3)State(0,now+120_000L) else State(count)
     }
 }
 
