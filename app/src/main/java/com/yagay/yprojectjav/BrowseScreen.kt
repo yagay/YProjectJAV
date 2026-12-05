@@ -240,7 +240,8 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
                     }
                 }
                 AppTab.DIRECTORY -> scrollStates.SaveableStateProvider("tab:directory") {
-                    OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索已发现的分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
+                    OutlinedTextField(directoryQuery, { directoryQuery = it }, label = { Text("搜索本地已发现分类") }, modifier = Modifier.fillMaxWidth().padding(12.dp), singleLine = true)
+                    Text("本地浏览记录形成的分类索引，并非网页完整目录。", modifier = Modifier.padding(horizontal = CatalogueSpacing.page, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val groups = remember(state.directory, directoryQuery) { directoryLinks(state.directory).filter { link -> directoryQuery.trim().split(Regex("\\s+")).all { link.label.contains(it, true) } }.sortedBy { it.label.lowercase() }.groupBy { ProjectSource.groupOf(it.url).orEmpty() } }
                     var expandedGroup by rememberSaveable { mutableStateOf("标签与分类") }
                     BackToTopColumn(contentPadding = PaddingValues(12.dp)) {

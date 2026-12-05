@@ -39,3 +39,12 @@ internal fun retainLoadedTail(fresh:CatalogPage,previous:CatalogPage,previousRoo
         groups=links.groupBy{ProjectSource.groupOf(it.url)?:"其他"}.map{(label,group)->NavGroup(label,group)}
     )
 }
+
+/** Prepare navigation bookkeeping without changing the committed page.
+ * The caller publishes this only when the request has completed successfully.
+ */
+internal fun visitedAfterLoad(previous:Set<String>,requested:String,returned:String,append:Boolean,preserveTail:Boolean):Set<String> =
+    (if(append||preserveTail)previous else emptySet()) + requested + returned
+
+internal fun pushNavigationHistory(remember:Boolean,append:Boolean,previous:String?,returned:String):Boolean =
+    remember&&!append&&previous!=null&&previous!=returned

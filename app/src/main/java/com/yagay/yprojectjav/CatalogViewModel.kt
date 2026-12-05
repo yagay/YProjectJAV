@@ -215,9 +215,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val sameRootRefresh=refresh&&!append&&!remember&&old!=null&&url==_state.value.browseRoot&&result.url==url
                 val preserveTail=sameRootRefresh&&old!=null&&old.detail==null&&result.detail==null&&old.entries.any{it.url !in priorRootEntries}&&priorRootEntries.isNotEmpty()
                 if (append && old != null) check(sameListing(old.url, result.url)) { "Pagination redirected to a different listing" }
-                if (!append&&!preserveTail) visitedPages.clear()
-                visitedPages.add(url)
-                visitedPages.add(result.url)
+                val nextVisited=visitedAfterLoad(priorVisited,url,result.url,append,preserveTail)
+                val previousSnapshot=if(old!=null&&pushNavigationHistory(remember,append,old.url,result.url)){
+                    NavigationSnapshot(old,_state.value.browseRoot.ifBlank{old.url},priorVisited,
+                        _state.value.autoAppendBlocked,priorRootEntries)
+                }else null
                 var noProgress = false
                 if(preserveTail&&old!=null){
                     result=retainLoadedTail(result,old,priorRootEntries)
@@ -227,9 +229,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (append && old != null) {
                     noProgress = !hasNewCatalogueItems(old, result)
                     val links = (old.navigation + result.navigation).distinctBy { it.url }
-                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, linkFilters = result.linkFilters.ifEmpty { old.linkFilters }, controlDiagnostics = (old.controlDiagnostics + result.controlDiagnostics).distinct(), next = result.next?.takeUnless { it in visitedPages })
+                    result = result.copy(entries = (old.entries + result.entries).distinctBy { it.url }, form = result.form ?: old.form, forms = result.forms.ifEmpty { old.forms }, navigation = links, groups = links.groupBy { ProjectSource.groupOf(it.url) ?: "其他" }.map { (label, group) -> NavGroup(label, group) }, unmapped = (old.unmapped + result.unmapped).distinct(), popularTags = result.popularTags.ifEmpty { old.popularTags }, resultCount = result.resultCount.ifBlank { old.resultCount }, featured = old.featured, linkFilters = result.linkFilters.ifEmpty { old.linkFilters }, controlDiagnostics = (old.controlDiagnostics + result.controlDiagnostics).distinct(), next = result.next?.takeUnless { it in nextVisited })
                 }
-                else if (remember && old != null && old.url != result.url) { back.addLast(NavigationSnapshot(old, _state.value.browseRoot.ifBlank { old.url }, priorVisited, _state.value.autoAppendBlocked,priorRootEntries)); if (back.size > 30) back.removeFirst() }
                 val detail = result.detail?.let { loaded ->
                     val previous = old?.entries?.firstOrNull { it.url == loaded.url }?.magnets.orEmpty()
                     val merged = WorkMagnetPolicy.mergeMagnetRows(loaded.magnets, previous)
@@ -249,9 +250,15 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
                 if (favorites != _state.value.favorites) store.save("favorites", favorites)
+                val discoveredDirectory=directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000)
+                store.saveDirectory(discoveredDirectory)
+                // Do not commit visited pages or back history until all suspendable work succeeds.
+                coroutineContext.ensureActive()
+                visitedPages.clear()
+                visitedPages.addAll(nextVisited)
+                previousSnapshot?.let { back.addLast(it); if(back.size>30)back.removeFirst() }
                 if(!append)rootEntries=freshRootEntries
-                _state.value = _state.value.copy(page = result, target = result.url, pendingNavigation = false, loading = false, appendLoading = false, autoAppendBlocked = noProgress, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = directoryLinks(result.navigation + result.entries.flatMap { it.related } + result.detail?.related.orEmpty() + _state.value.directory).take(3000))
-                store.saveDirectory(_state.value.directory)
+                _state.value = _state.value.copy(page = result, target = result.url, pendingNavigation = false, loading = false, appendLoading = false, autoAppendBlocked = noProgress, error = null, history = history, favorites = favorites, canBack = back.isNotEmpty(), browseRoot = if (append) _state.value.browseRoot else result.url, directory = discoveredDirectory)
                 log("OK entries=${result.entries.size} forms=${result.forms.size} fields=${result.forms.sumOf { it.fields.size }} links=${result.navigation.size} magnets=${result.detail?.magnets?.size ?: result.entries.sumOf { it.magnets.size }}")
                 if (result.unmapped.isNotEmpty()) log("UNMAPPED: ${result.unmapped.joinToString(", ")}")
                 if (result.controlDiagnostics.isNotEmpty()) result.controlDiagnostics.forEach { log("CONTROL ${it.kind}: ${it.label} — ${it.reason}") }

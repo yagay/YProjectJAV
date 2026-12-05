@@ -36,4 +36,23 @@ class NavigationLoadTest {
         assertEquals("failed", refreshAddress("", null, "failed", "home"))
         assertEquals("home", refreshAddress("", null, "", "home"))
     }
+    @Test fun preparingNavigationLeavesCommittedVisitedSetUntouched() {
+        val previous=mutableSetOf("root","page2")
+        val proposed=visitedAfterLoad(previous,"page3","page3",true,false)
+        assertEquals(setOf("root","page2"),previous)
+        assertEquals(setOf("root","page2","page3"),proposed)
+    }
+
+    @Test fun rootNavigationReplacesVisitedPagesButRefreshCanKeepTail() {
+        assertEquals(setOf("other"),visitedAfterLoad(setOf("root","page2"),"other","other",false,false))
+        assertEquals(setOf("root","page2"),visitedAfterLoad(setOf("root","page2"),"root","root",false,true))
+    }
+
+    @Test fun historyOnlyRecordsSuccessfulForwardDestination() {
+        assertTrue(pushNavigationHistory(true,false,"old","new"))
+        assertFalse(pushNavigationHistory(true,true,"old","new"))
+        assertFalse(pushNavigationHistory(false,false,"old","new"))
+        assertFalse(pushNavigationHistory(true,false,"old","old"))
+        assertFalse(pushNavigationHistory(true,false,null,"new"))
+    }
 }
