@@ -28,7 +28,8 @@ data class Y115MirrorState(
     val refresh:Boolean=true,
     val resume:Boolean=true,
     val includeSaved:Boolean=true,
-    val includePlayed:Boolean=true
+    val includePlayed:Boolean=true,
+    val ltxHashes:Set<String> = emptySet()
 ){
     data class Match(val status:String?,val reason:String)
     fun match(identity:String,now:Long=System.currentTimeMillis()):Match{
@@ -62,7 +63,8 @@ class Y115Mirror(context:Context){
         refresh=prefs.getBoolean("refresh",true),
         resume=prefs.getBoolean("resume",true),
         includeSaved=prefs.getBoolean("includeSaved",true),
-        includePlayed=prefs.getBoolean("includePlayed",true)
+        includePlayed=prefs.getBoolean("includePlayed",true),
+        ltxHashes=prefs.getStringSet("confirmed_ltx_hashes",emptySet()).orEmpty().toSet()
     )
     fun preference(key:String,value:Boolean){prefs.edit().putBoolean(key,value).apply()}
     private fun read():Y115Snapshot=runCatching {
@@ -89,7 +91,37 @@ class Y115Mirror(context:Context){
         check(prefs.edit().putString("snapshot",root.toString()).putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit()){"Cannot persist Y115 snapshot"}
     }
     private fun clear(){prefs.edit().remove("snapshot").remove("synced_at").remove("rebuilt_at").commit()}
-    fun synchronize(current:Y115MirrorState):Y115MirrorState{
+    private fun synchronizeLtx(current:Y115MirrorState):Y115MirrorState {
+        return try{
+            app.contentResolver.query(LTX_URI,null,null,null,null)?.use{cursor->
+                check(cursor.moveToFirst()&&cursor.getString(0).isEmpty())
+                val status=cursor.getString(1)
+                if(status!="ready"){
+                    AppDiagnostics.event("ltx.provider","status" to status)
+                    return current
+                }
+                val incoming=HashSet<String>()
+                while(cursor.moveToNext()){
+                    check(cursor.getString(1)=="ltx")
+                    val hash=Btih.normalize(cursor.getString(0))?:error("Invalid LTX hash")
+                    incoming.add(hash)
+                    check(incoming.size<=200000)
+                }
+                val merged=current.ltxHashes+incoming
+                if(merged!=current.ltxHashes){
+                    check(prefs.edit().putStringSet("confirmed_ltx_hashes",merged).commit()){"Cannot persist LTX evidence"}
+                }
+                AppDiagnostics.event("ltx.sync","received" to incoming.size,"new" to (merged.size-current.ltxHashes.size),"cached" to merged.size)
+                current.copy(ltxHashes=merged)
+            }?:current
+        }catch(e:Exception){
+            // Older Y115 versions do not expose this endpoint; ownership sync must still work.
+            AppDiagnostics.error("ltx.provider_unavailable",e)
+            current
+        }
+    }
+    fun synchronize(current:Y115MirrorState):Y115MirrorState=synchronizeOwnership(synchronizeLtx(current))
+    private fun synchronizeOwnership(current:Y115MirrorState):Y115MirrorState{
         // Read the potentially large on-disk mirror on the caller\u0027s IO dispatcher, not during UI startup.
         val previous=if(current.snapshot.version.isBlank())current.copy(snapshot=read()) else current
         val now=System.currentTimeMillis()
@@ -135,6 +167,7 @@ class Y115Mirror(context:Context){
     }
     companion object{
         val URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/snapshot")
+        private val LTX_URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/ltx-snapshot")
         const val MAX_AGE=24L*60*60*1000
         private val STATUSES=setOf("temp","played","saved")
     }
