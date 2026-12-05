@@ -439,7 +439,7 @@ private fun WorkCover(entry:Entry){
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
     val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
     val ltxKnown=LocalWorkLtxHashes.current
-    val hasLtx=WorkMagnetPolicy.hasLtx(entry,ltxKnown,mirror.ltxHashes)
+    val hasLtx=WorkMagnetPolicy.hasLtx(entry,ltxKnown,mirror.ltxHashes,known)
     LaunchedEffect(entry,owned,hasVariant,hasLtx,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
         WorkMagnetPolicy.logEntry(entry,known,mirror,"render",ltxKnown)
     }
@@ -509,7 +509,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
     val known=LocalWorkMagnetHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty()
     val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current,knownHashes=known)
     val owned=rowStatus.ownership
-    val ltx=WorkMagnetPolicy.isLtx(magnet,LocalWorkLtxHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty())||WorkMagnetPolicy.isLtx(magnet,LocalY115Mirror.current.ltxHashes)
+    val ltx=WorkMagnetPolicy.isLtx(magnet,LocalWorkLtxHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty()+LocalY115Mirror.current.ltxHashes,known)
     LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,ltx,LocalY115Mirror.current.live){
         AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"variantText" to WorkMagnetPolicy.variantDiagnostic(magnet.variant),"qualified" to rowStatus.variant,"ltxMatched" to ltx,"namePresent" to magnet.name.isNotBlank(),"owned" to (owned?:"none"))
     }
