@@ -69,7 +69,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrDefault(false)
         updateConnection()
         mirrorObserverRegistered = runCatching { app.contentResolver.registerContentObserver(Y115Mirror.URI, false, mirrorObserver); true }.getOrDefault(false)
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.load();workMagnetIndex.record(state.value.history+state.value.favorites)}
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.load();workMagnetIndex.record(state.value.history+state.value.favorites,_y115.value.ltxHashes)}
         open(source.home, remember = false)
     }
     override fun onCleared() {
@@ -145,6 +145,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val latest=_y115.value
                 _y115.value=result.copy(enabled=latest.enabled,startup=latest.startup,refresh=latest.refresh,resume=latest.resume,
                     includeSaved=latest.includeSaved,includePlayed=latest.includePlayed,live=result.live&&latest.enabled)
+                val visible=_state.value
+                val entries=visible.page?.entries.orEmpty()+listOfNotNull(visible.page?.detail)+visible.history+visible.favorites
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(entries,result.ltxHashes)}
                 AppDiagnostics.event("mirror.finish","live" to result.live,"total" to result.snapshot.entries.size,"temp" to result.count("temp"),"played" to result.count("played"),"saved" to result.count("saved"),"ms" to (android.os.SystemClock.elapsedRealtime()-started))
             }while(pendingMirrorSync&&_y115.value.enabled)
         }
@@ -239,13 +242,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 if (detail != null) result = result.copy(detail = detail)
                 // Keep explicit qualifying row-to-hash associations, including currently unowned hashes.
                 val observedEntries=result.entries+listOfNotNull(detail)+listOfNotNull(old?.entries?.firstOrNull{it.url==detail?.url})
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries,_y115.value.ltxHashes)}
                 coroutineContext.ensureActive()
                 val qualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.isQualifiedVariant(it.variant) } }
                 val ownedQualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.rowStatus(it,_y115.value).qualifiedOwned } }
                 log("COVER_BADGES qualified=$qualifiedRows ownedQualified=$ownedQualifiedRows cachedWorks=${workMagnetHashes.value.size}")
                 AppDiagnostics.event("catalog.parsed","entries" to result.entries.size,"detail" to (detail!=null),"rows" to observedEntries.sumOf{it.magnets.size},"qualified" to qualifiedRows,"ownedQualified" to ownedQualifiedRows,"cachedWorks" to workMagnetHashes.value.size)
-                detail?.let{WorkMagnetPolicy.logEntry(it,workMagnetHashes.value,_y115.value,"detail") }
+                detail?.let{WorkMagnetPolicy.logEntry(it,workMagnetHashes.value,_y115.value,"detail",workLtxHashes.value) }
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites
