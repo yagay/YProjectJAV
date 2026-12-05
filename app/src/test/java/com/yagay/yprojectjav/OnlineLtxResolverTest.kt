@@ -17,7 +17,7 @@ class OnlineLtxResolverTest {
         assertEquals(false,TorrentLtxEvidence.inspect(torrent(normal),hash(normal)))
     }
     @Test fun nestedFilePath(){
-        val info="d5:filesld6:lengthi1e4:pathl10:ltx123.mp4eeee4:name4:roote"
+        val info="d5:filesld6:lengthi1e4:pathl10:ltx123.mp4eee4:name4:roote"
         assertEquals(true,TorrentLtxEvidence.inspect(torrent(info),hash(info)))
     }
     @Test fun remoteResponseChecksIdentityAndNames(){
