@@ -8,9 +8,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yagay.yprojectjav.catalog.*
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -28,25 +25,106 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val onlinePrefs=app.getSharedPreferences("online_ltx_settings",0)
     private val _onlineLtxEnabled=MutableStateFlow(onlinePrefs.getBoolean("enabled",false))
     val onlineLtxEnabled=_onlineLtxEnabled.asStateFlow()
-    fun setOnlineLtxEnabled(enabled:Boolean){onlinePrefs.edit().putBoolean("enabled",enabled).apply();_onlineLtxEnabled.value=enabled}
-    suspend fun scanOnlineLtx(entries:List<Entry>)=withContext(Dispatchers.IO){
-        if(!_onlineLtxEnabled.value)return@withContext
-        // Limit each visible batch, with at most two concurrent works; stop at first positive per work.
-        workMagnetIndex.load()
-        for(batch in entries.distinctBy{it.url}.take(12).chunked(2)){
-            coroutineScope{batch.map{entry->async{
-                if(!_onlineLtxEnabled.value||WorkMagnetPolicy.hasLtx(entry,workLtxHashes.value,_y115.value.ltxHashes))return@async
-                for(magnet in entry.magnets.distinctBy{it.identity}){
-                    if(!_onlineLtxEnabled.value)break
-                    coroutineContext.ensureActive()
-                    val hash=Btih.normalize(magnet.identity)?:continue
-                    if(onlineLtx.resolve(hash)){
-                        workMagnetIndex.record(listOf(entry),setOf(hash))
-                        break
-                    }
-                }
-            }}.awaitAll()}
+    private val _onlineConcurrency=MutableStateFlow(onlinePrefs.getInt("concurrency",6).coerceIn(2,6))
+    val onlineConcurrency=_onlineConcurrency.asStateFlow()
+    private val _onlineRealtime=MutableStateFlow(onlinePrefs.getBoolean("realtime",true))
+    val onlineRealtime=_onlineRealtime.asStateFlow()
+    private var onlineOwner:Any?=null
+    private var onlineEntries:List<Entry> = emptyList()
+    private val fastJobs=linkedMapOf<String,Job>()
+    private val slowJobs=linkedMapOf<String,Job>()
+    private val fastMiss=linkedMapOf<String,Long>()
+    private val slowAttempted=linkedMapOf<String,Long>()
+
+    fun setOnlineLtxEnabled(enabled:Boolean){
+        onlinePrefs.edit().putBoolean("enabled",enabled).apply()
+        _onlineLtxEnabled.value=enabled
+        if(!enabled)stopOnlineLtx() else pumpOnlineLtx()
+    }
+    fun setOnlineConcurrency(value:Int){
+        val count=value.coerceIn(2,6)
+        onlinePrefs.edit().putInt("concurrency",count).apply()
+        _onlineConcurrency.value=count
+        pumpOnlineLtx()
+    }
+    fun setOnlineRealtime(enabled:Boolean){
+        onlinePrefs.edit().putBoolean("realtime",enabled).apply()
+        _onlineRealtime.value=enabled
+        if(!enabled)slowJobs.values.toList().forEach{it.cancel()}
+        else pumpOnlineLtx()
+    }
+
+    /** UI only publishes visible priorities. In-flight requests survive ordinary scrolling. */
+    fun submitOnlineLtx(owner:Any,entries:List<Entry>){
+        if(!_onlineLtxEnabled.value)return
+        onlineOwner=owner
+        onlineEntries=entries.distinctBy{it.url}.take(12)
+        pumpOnlineLtx()
+    }
+    fun releaseOnlineLtx(owner:Any){
+        if(onlineOwner!==owner)return
+        onlineOwner=null
+        onlineEntries=emptyList()
+    }
+    private fun stopOnlineLtx(){
+        onlineOwner=null
+        onlineEntries=emptyList()
+        (fastJobs.values+slowJobs.values).toList().forEach{it.cancel()}
+    }
+    private fun rememberAttempt(map:LinkedHashMap<String,Long>,hash:String){
+        map[hash]=android.os.SystemClock.elapsedRealtime()
+        while(map.size>512)map.remove(map.keys.first())
+    }
+    private fun recent(map:Map<String,Long>,hash:String,now:Long)=
+        map[hash]?.let{now-it in 0 until 120_000L}==true
+
+    /** Round-robin across works, not one entire work or batch at a time. Separate slow slots. */
+    private fun pumpOnlineLtx(){
+        if(!_onlineLtxEnabled.value||onlineEntries.isEmpty())return
+        val now=android.os.SystemClock.elapsedRealtime()
+        val rows=onlineEntries.filterNot{WorkMagnetPolicy.hasLtx(it,workLtxHashes.value,_y115.value.ltxHashes)}
+            .map{entry->entry to entry.magnets.sortedByDescending{it.seeds?:0}.mapNotNull{Btih.normalize(it.identity)}.distinct().take(12)}
+        val targets=linkedMapOf<String,MutableList<Entry>>()
+        for(i in 0 until (rows.maxOfOrNull{it.second.size}?:0)){
+            rows.forEach{(entry,hashes)->hashes.getOrNull(i)?.let{hash->targets.getOrPut(hash){mutableListOf()}.add(entry)}}
         }
+        for((hash,entries) in targets){
+            if(hash in fastJobs||hash in slowJobs||onlineLtx.cached(hash)==false||onlineLtx.retryLater(hash))continue
+            val cached=onlineLtx.cached(hash)
+            if(cached==true||!recent(fastMiss,hash,now)){
+                if(fastJobs.size>=_onlineConcurrency.value)continue
+                startOnlineLtx(hash,entries,false)
+            }else if(_onlineRealtime.value&&slowJobs.size<2&&!recent(slowAttempted,hash,now)){
+                startOnlineLtx(hash,entries,true)
+            }
+        }
+    }
+    private fun startOnlineLtx(hash:String,entries:List<Entry>,slow:Boolean){
+        val active=if(slow)slowJobs else fastJobs
+        val job=viewModelScope.launch(start=kotlinx.coroutines.CoroutineStart.LAZY){
+            try{
+                val hit=withContext(Dispatchers.IO){if(slow)onlineLtx.slow(hash) else onlineLtx.fast(hash)}
+                if(hit==true){
+                    val matching=(entries+onlineEntries.filter{entry->entry.magnets.any{Btih.normalize(it.identity)==hash}}).distinctBy{it.url}
+                    withContext(Dispatchers.IO){workMagnetIndex.record(matching,setOf(hash))}
+                }else if(slow){
+                    rememberAttempt(slowAttempted,hash)
+                }else if(hit==null){
+                    rememberAttempt(fastMiss,hash)
+                }
+            }catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){
+                AppDiagnostics.error("ltx.queue_error",e)
+                rememberAttempt(if(slow)slowAttempted else fastMiss,hash)
+            }finally{
+                if(active[hash]===coroutineContext[Job]){
+                    active.remove(hash)
+                    pumpOnlineLtx()
+                }
+            }
+        }
+        active[hash]=job
+        job.start()
     }
     val workMagnetHashes=workMagnetIndex.hashes
     val workLtxHashes=workMagnetIndex.ltxHashes
@@ -150,7 +228,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         open(refreshAddress(s.browseRoot, s.page?.url, s.target, source.home), remember = false, refresh = true)
     }
-    fun onAppPaused(){appResumed=false;mirrorObserverJob?.cancel()}
+    fun onAppPaused(){appResumed=false;mirrorObserverJob?.cancel();stopOnlineLtx()}
     fun onAppResumed(){
         appResumed=true
         val s=_y115.value
