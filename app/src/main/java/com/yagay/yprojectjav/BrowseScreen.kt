@@ -37,6 +37,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yagay.yprojectjav.catalog.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -57,6 +62,14 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
     val ranking = page?.isRanking() == true
     val detailOpen = page?.detail != null
     val forms = remember(page?.forms) { page?.filterPanels().orEmpty() }
+    val remoteLtx by vm.onlineLtxEnabled.collectAsStateWithLifecycle()
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(remoteLtx,tab,page?.detail,lifecycle){
+        val detail=page?.detail
+        if(remoteLtx&&tab==AppTab.BROWSE&&detail!=null)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            vm.scanOnlineLtx(listOf(detail))
+        }
+    }
     LaunchedEffect(state.browseRoot) {
         val address = runCatching { java.net.URI(state.browseRoot) }.getOrNull()
         query = address?.rawQuery?.split("&")?.firstOrNull { it.substringBefore("=") == "searchTerm" }?.substringAfter("=", "")?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
@@ -234,7 +247,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
                             if (page.pages.isNotEmpty()) item { PageStrip(page, { vm.open(it) }) }
                         } }
                     } else scrollStates.SaveableStateProvider("catalog:" + state.browseRoot) {
-                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header, hideOwned=state.hideOwned115)
+                        EntryGrid(page?.entries.orEmpty(), state, { vm.open(it.url) }, vm::toggle, page?.next != null, vm::next, footerPage = page, openPage = { vm.open(it) }, header = header, hideOwned=state.hideOwned115,onlineVm=vm)
                     }
                     }
                 }
@@ -256,14 +269,14 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
                     }
                 }
                 AppTab.FAVORITES -> scrollStates.SaveableStateProvider("tab:favorites") {
-                    EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
+                    EntryGrid(state.favorites, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle,onlineVm=vm)
                 }
                 AppTab.PROFILE -> scrollStates.SaveableStateProvider("profile:" + personalPage.name) { when (personalPage) {
                     ProfilePage.HOME -> ProfileScreen(state.history.size, { personalPage = ProfilePage.HISTORY },
                         { dialog = AppDialog.HISTORY }, { personalPage = ProfilePage.SETTINGS }, { personalPage = ProfilePage.DIAGNOSTICS })
                     ProfilePage.HISTORY -> {
                         TextButton(onClick = { dialog = AppDialog.CLEAR_HISTORY }) { Text("清除历史") }
-                        EntryGrid(state.history, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle)
+                        EntryGrid(state.history, state, { tab = AppTab.BROWSE; vm.open(it.url) }, vm::toggle,onlineVm=vm)
                     }
                     ProfilePage.SETTINGS -> SettingsScreen(state, vm, onClearDirectory = { dialog = AppDialog.CLEAR_DIRECTORY })
                     ProfilePage.DIAGNOSTICS -> DiagnosticsScreen(state, vm, onCoverage = { dialog = AppDialog.COVERAGE }, exportReport = exportReport.launch, exportBusy = exportReport.busy)
@@ -325,12 +338,24 @@ private fun BackToTopColumn(
 }
 
 @Composable
-private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null,hideOwned:Boolean=false) {
+private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null,hideOwned:Boolean=false,onlineVm:CatalogViewModel?=null) {
     val mirror=LocalY115Mirror.current
     val known=LocalWorkMagnetHashes.current
     val visible=remember(entries,hideOwned,known,mirror){WorkMagnetPolicy.visibleEntries(entries,hideOwned,known,mirror)}
     val hiddenCount=entries.size-visible.size
     val grid = rememberLazyGridState()
+    val onlineEnabled=onlineVm?.onlineLtxEnabled?.collectAsStateWithLifecycle()?.value==true
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(onlineVm,onlineEnabled,visible,grid,lifecycle){
+        if(onlineVm!=null&&onlineEnabled)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            snapshotFlow{grid.layoutInfo.visibleItemsInfo.mapNotNull{it.key as? String}.toSet()}.collectLatest{keys->
+                if(keys.isNotEmpty()){
+                    delay(350)
+                    onlineVm.scanOnlineLtx(visible.filter{it.url in keys})
+                }
+            }
+        }
+    }
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
     val headerCount = if (header == null) 0 else 1
     val nearEnd by remember(visible.size,grid,headerCount){derivedStateOf{
