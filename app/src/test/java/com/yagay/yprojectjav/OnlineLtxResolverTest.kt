@@ -33,4 +33,27 @@ class OnlineLtxResolverTest {
         assertEquals(false,OnlineLtxResponse.inspect(response.toByteArray(),hash))
         assertNull(TorrentLtxEvidence.inspect("not a torrent".toByteArray(),hash))
     }
+    @Test fun ordinaryMissDoesNotOpenCircuit(){
+        val circuit=OnlineLtxCircuit()
+        repeat(10){assertFalse(circuit.finish("cache",false,it.toLong()))}
+        assertFalse(circuit.blocked("cache",10))
+    }
+    @Test fun repeatedFailuresIsolateOnlyThatProvider(){
+        val circuit=OnlineLtxCircuit()
+        assertFalse(circuit.finish("a",true,100))
+        assertFalse(circuit.finish("a",true,200))
+        assertTrue(circuit.finish("a",true,300))
+        assertTrue(circuit.blocked("a",301))
+        assertFalse(circuit.blocked("b",301))
+        assertFalse(circuit.blocked("a",120300))
+        assertFalse(circuit.finish("a",true,120301))
+        assertFalse(circuit.blocked("a",120302))
+    }
+    @Test fun successfulRequestResetsFailureCount(){
+        val circuit=OnlineLtxCircuit()
+        repeat(2){circuit.finish("a",true,it.toLong())}
+        circuit.finish("a",false,3)
+        assertFalse(circuit.finish("a",true,4))
+        assertFalse(circuit.blocked("a",5))
+    }
 }
