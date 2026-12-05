@@ -404,18 +404,17 @@ private fun WorkCover(entry:Entry){
     }
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
-        if(owned||hasVariant||hasLtx) FlowRow(
+        if(owned||hasLtx) FlowRow(
             modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(6.dp),
             horizontalArrangement=when{
-                owned&&(hasVariant||hasLtx)->Arrangement.SpaceBetween
-                hasVariant||hasLtx->Arrangement.End
+                owned&&hasLtx->Arrangement.SpaceBetween
+                hasLtx->Arrangement.End
                 else->Arrangement.Start
             },
             verticalArrangement=Arrangement.spacedBy(4.dp)
         ){
             if(owned) WorkCoverBadge("115",androidx.compose.ui.graphics.Color(0xFF22683D))
             if(hasLtx) WorkCoverBadge("LTX",androidx.compose.ui.graphics.Color(0xFFB66A20))
-            if(hasVariant) WorkCoverBadge("AI",androidx.compose.ui.graphics.Color(0xFF6845A4))
         }
     }
 }
