@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -32,6 +33,14 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
                     }
                 }
                 SettingsSwitchRow("自动加载下一页",state.autoPage,vm::autoPage)
+            }
+        }
+        item {
+            val enabled by vm.onlineLtxEnabled.collectAsStateWithLifecycle()
+            SettingsGroup("LTX 在线解析") {
+                SettingsSwitchRow("在线自动检测",enabled,vm::setOnlineLtxEnabled,"仅检测可见作品；向 iTorrents 和 Torrent Metadata 发送 Hash，不下载视频，不提交115任务")
+                SettingsRow("解析策略",subtitle="先查询本地结果，再查种子缓存，最后请求在线实时解析；最多2个并发。失败24小时后重试。")
+                SettingsRow("隐私",subtitle="开启后第三方可获知所查询的磁力 Hash；关闭不影响已识别记录。")
             }
         }
         item {
