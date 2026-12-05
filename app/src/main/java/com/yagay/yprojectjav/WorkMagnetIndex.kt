@@ -7,6 +7,7 @@ import com.yagay.yprojectjav.catalog.Entry
 import com.yagay.yprojectjav.catalog.MagnetItem
 import com.yagay.yprojectjav.catalog.ProjectSource
 import com.yagay.yprojectjav.catalog.VariantMetadata
+import com.yagay.yprojectjav.catalog.LtxMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -45,6 +46,12 @@ internal object WorkMagnetPolicy {
             )
         }
         return rows.values.toList()
+    }
+    fun ltxHashes(entry:Entry):Set<String> = entry.magnets.filter(LtxMetadata::qualified).mapNotNull{Btih.normalize(it.identity)}.toSet()
+    fun isLtx(magnet:MagnetItem,known:Set<String> = emptySet()):Boolean = LtxMetadata.qualified(magnet)||Btih.normalize(magnet.identity)?.let{it in known}==true
+    fun hasLtx(entry:Entry,known:Map<String,Set<String>>):Boolean {
+        val key=key(entry.url)?:return false
+        return entry.magnets.any{LtxMetadata.qualified(it)}||known[key].orEmpty().isNotEmpty()
     }
     fun hashes(entry:Entry):Set<String> = entry.magnets.asSequence()
         .filter{isQualifiedVariant(it.variant)}
@@ -85,6 +92,7 @@ internal object WorkMagnetPolicy {
     }
 }
 internal val LocalWorkMagnetHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
+internal val LocalWorkLtxHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
 
 /** Durable cache of hashes whose own magnet rows carry the required explicit variant. */
 internal class WorkMagnetIndex(context:Context){
@@ -92,6 +100,9 @@ internal class WorkMagnetIndex(context:Context){
     private val prefs=context.applicationContext.getSharedPreferences("work_magnet_index_qualified_v2",Context.MODE_PRIVATE)
     private val _hashes=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
     val hashes=_hashes.asStateFlow()
+    private val ltxPrefs=context.applicationContext.getSharedPreferences("work_magnet_index_ltx_v1",Context.MODE_PRIVATE)
+    private val _ltxHashes=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
+    val ltxHashes=_ltxHashes.asStateFlow()
     private var loaded=false
     @Synchronized fun load(){
         if(loaded)return
@@ -103,11 +114,31 @@ internal class WorkMagnetIndex(context:Context){
             }
         }
         _hashes.value=result.toMap()
+        _ltxHashes.value=ltxPrefs.all.mapNotNull{(key,value)->
+            val hashes=(value as? Set<*>)?.mapNotNull{(it as? String)?.let(Btih::normalize)}?.toSet().orEmpty()
+            if(key.startsWith("/movie/")&&hashes.isNotEmpty())key to hashes else null
+        }.toMap()
         loaded=true
         AppDiagnostics.event("work_index.load","works" to result.size,"hashes" to result.values.sumOf{it.size})
     }
     @Synchronized fun record(entries:List<Entry>){
         load()
+        val ltxChanged=HashMap<String,Set<String>>()
+        for(entry in entries){
+            val key=WorkMagnetPolicy.key(entry.url)?:continue
+            val observed=WorkMagnetPolicy.ltxHashes(entry)
+            if(observed.isEmpty())continue
+            val prior=ltxChanged[key]?:_ltxHashes.value[key].orEmpty()
+            val merged=prior+observed
+            if(merged!=prior)ltxChanged[key]=merged
+        }
+        if(ltxChanged.isNotEmpty()){
+            val editor=ltxPrefs.edit()
+            ltxChanged.forEach{(key,hashes)->editor.putStringSet(key,hashes)}
+            if(!editor.commit())AppDiagnostics.event("work_index.ltx_persist_failed")
+            _ltxHashes.value=_ltxHashes.value+ltxChanged
+            AppDiagnostics.event("work_index.ltx_record","changed" to ltxChanged.size)
+        }
         val changed=HashMap<String,Set<String>>()
         for(entry in entries){
             val key=WorkMagnetPolicy.key(entry.url)?:continue

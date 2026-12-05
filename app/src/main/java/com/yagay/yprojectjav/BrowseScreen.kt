@@ -398,21 +398,23 @@ private fun WorkCover(entry:Entry){
     val known=LocalWorkMagnetHashes.current
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
     val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
+    val hasLtx=WorkMagnetPolicy.hasLtx(entry,LocalWorkLtxHashes.current)
     LaunchedEffect(entry,owned,hasVariant,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
         WorkMagnetPolicy.logEntry(entry,known,mirror,"render")
     }
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
-        if(owned||hasVariant) FlowRow(
+        if(owned||hasVariant||hasLtx) FlowRow(
             modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(6.dp),
             horizontalArrangement=when{
-                owned&&hasVariant->Arrangement.SpaceBetween
-                hasVariant->Arrangement.End
+                owned&&(hasVariant||hasLtx)->Arrangement.SpaceBetween
+                hasVariant||hasLtx->Arrangement.End
                 else->Arrangement.Start
             },
             verticalArrangement=Arrangement.spacedBy(4.dp)
         ){
             if(owned) WorkCoverBadge("115",androidx.compose.ui.graphics.Color(0xFF22683D))
+            if(hasLtx) WorkCoverBadge("LTX",androidx.compose.ui.graphics.Color(0xFFB66A20))
             if(hasVariant) WorkCoverBadge("AI",androidx.compose.ui.graphics.Color(0xFF6845A4))
         }
     }
@@ -467,6 +469,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
     val known=LocalWorkMagnetHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty()
     val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current,knownHashes=known)
     val owned=rowStatus.ownership
+    val ltx=WorkMagnetPolicy.isLtx(magnet,LocalWorkLtxHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty())
     LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,LocalY115Mirror.current.live){
         AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"variantText" to WorkMagnetPolicy.variantDiagnostic(magnet.variant),"qualified" to rowStatus.variant,"owned" to (owned?:"none"))
     }
@@ -482,6 +485,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
                 Text(when(owned){"played"->"115 已播放";"saved"->"115 已保存";else->"115 已有"},
                     Modifier.padding(horizontal=6.dp,vertical=2.dp),color=MaterialTheme.colorScheme.onTertiaryContainer,style=MaterialTheme.typography.labelMedium)
             }
+            if(ltx) WorkCoverBadge("LTX",androidx.compose.ui.graphics.Color(0xFFB66A20))
             Text(magnet.size.ifBlank { "—" }, style = MaterialTheme.typography.labelMedium)
             magnet.seeds?.let { Text("S: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
             magnet.peers?.let { Text("L: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

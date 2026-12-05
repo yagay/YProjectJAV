@@ -20,6 +20,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val mirror = Y115Mirror(app)
     private val workMagnetIndex=WorkMagnetIndex(app)
     val workMagnetHashes=workMagnetIndex.hashes
+    val workLtxHashes=workMagnetIndex.ltxHashes
     private val _y115 = MutableStateFlow(mirror.initial())
     val y115 = _y115.asStateFlow()
     private var mirrorJob: Job? = null
@@ -68,7 +69,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrDefault(false)
         updateConnection()
         mirrorObserverRegistered = runCatching { app.contentResolver.registerContentObserver(Y115Mirror.URI, false, mirrorObserver); true }.getOrDefault(false)
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.load()}
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.load();workMagnetIndex.record(state.value.history+state.value.favorites)}
         open(source.home, remember = false)
     }
     override fun onCleared() {
@@ -236,7 +237,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (detail != null) result = result.copy(detail = detail)
                 // Keep explicit qualifying row-to-hash associations, including currently unowned hashes.
-                val observedEntries=result.entries+listOfNotNull(detail)
+                val observedEntries=result.entries+listOfNotNull(detail)+listOfNotNull(old?.entries?.firstOrNull{it.url==detail?.url})
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(observedEntries)}
                 coroutineContext.ensureActive()
                 val qualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.isQualifiedVariant(it.variant) } }
