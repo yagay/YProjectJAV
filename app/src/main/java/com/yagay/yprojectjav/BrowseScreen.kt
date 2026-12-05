@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yagay.yprojectjav.catalog.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -64,10 +65,14 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
     val forms = remember(page?.forms) { page?.filterPanels().orEmpty() }
     val remoteLtx by vm.onlineLtxEnabled.collectAsStateWithLifecycle()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
+    val detailOnlineOwner=remember{Any()}
     LaunchedEffect(remoteLtx,tab,page?.detail,lifecycle){
         val detail=page?.detail
         if(remoteLtx&&tab==AppTab.BROWSE&&detail!=null)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
-            vm.scanOnlineLtx(listOf(detail))
+            try{
+                vm.submitOnlineLtx(detailOnlineOwner,listOf(detail))
+                awaitCancellation()
+            }finally{vm.releaseOnlineLtx(detailOnlineOwner)}
         }
     }
     LaunchedEffect(state.browseRoot) {
@@ -346,14 +351,24 @@ private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) ->
     val grid = rememberLazyGridState()
     val onlineEnabled=onlineVm?.onlineLtxEnabled?.collectAsStateWithLifecycle()?.value==true
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(onlineVm,onlineEnabled,visible,grid,lifecycle){
+    val gridOnlineOwner=remember{Any()}
+    val currentVisible by rememberUpdatedState(visible)
+    LaunchedEffect(onlineVm,onlineEnabled,grid,lifecycle){
         if(onlineVm!=null&&onlineEnabled)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
-            snapshotFlow{grid.layoutInfo.visibleItemsInfo.mapNotNull{it.key as? String}.toSet()}.collectLatest{keys->
-                if(keys.isNotEmpty()){
-                    delay(350)
-                    onlineVm.scanOnlineLtx(visible.filter{it.url in keys})
+            try{
+                snapshotFlow{
+                    val items=grid.layoutInfo.visibleItemsInfo
+                    val all=currentVisible
+                    val keys=items.mapNotNull{it.key as? String}.toSet()
+                    val onscreen=all.filter{it.url in keys}
+                    val end=all.indexOfLast{it.url in keys}
+                    val ahead=if(end>=0)all.drop(end+1).take(2) else emptyList()
+                    (onscreen+ahead).distinctBy{it.url}
+                }.collectLatest{entries->
+                    delay(150)
+                    onlineVm.submitOnlineLtx(gridOnlineOwner,entries)
                 }
-            }
+            }finally{onlineVm.releaseOnlineLtx(gridOnlineOwner)}
         }
     }
     val favorites = remember(state.favorites) { state.favorites.map { it.url }.toSet() }
