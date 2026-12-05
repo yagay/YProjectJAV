@@ -37,9 +37,20 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
         }
         item {
             val enabled by vm.onlineLtxEnabled.collectAsStateWithLifecycle()
+            val concurrency by vm.onlineConcurrency.collectAsStateWithLifecycle()
+            val realtime by vm.onlineRealtime.collectAsStateWithLifecycle()
             SettingsGroup("LTX 在线解析") {
-                SettingsSwitchRow("在线自动检测",enabled,vm::setOnlineLtxEnabled,"仅检测可见作品；向 iTorrents 和 Torrent Metadata 发送 Hash，不下载视频，不提交115任务")
-                SettingsRow("解析策略",subtitle="先查询本地结果，再查种子缓存，最后请求在线实时解析；最多2个并发。失败24小时后重试。")
+                SettingsSwitchRow("在线自动检测",enabled,vm::setOnlineLtxEnabled,"优先当前可见作品及后续2个作品；不下载视频，不提交115任务")
+                Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)){
+                    Text("快速查询并发",style=MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf(2,4,6).forEach{count->
+                            FilterChip(selected=concurrency==count,onClick={vm.setOnlineConcurrency(count)},enabled=enabled,label={Text("$count")})
+                        }
+                    }
+                }
+                SettingsSwitchRow("慢速实时解析",realtime,vm::setOnlineRealtime,"缓存未命中后独立排队，最多2个并发，不阻塞快速查询",enabled=enabled)
+                SettingsRow("解析策略",subtitle="iTorrents、Torrage、BTCache 并行查询；快速请求3秒超时，实时接口18秒超时；异常服务自动暂停。")
                 SettingsRow("隐私",subtitle="开启后第三方可获知所查询的磁力 Hash；关闭不影响已识别记录。")
             }
         }
