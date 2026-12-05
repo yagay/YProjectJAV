@@ -82,19 +82,20 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private fun pumpOnlineLtx(){
         if(!_onlineLtxEnabled.value||onlineEntries.isEmpty())return
         val now=android.os.SystemClock.elapsedRealtime()
-        val rows=onlineEntries.filterNot{WorkMagnetPolicy.hasLtx(it,workLtxHashes.value,_y115.value.ltxHashes)}
+        val rows=onlineEntries.filter{WorkMagnetPolicy.key(it.url)!=null}.filterNot{WorkMagnetPolicy.hasLtx(it,workLtxHashes.value,_y115.value.ltxHashes)}
             .map{entry->entry to entry.magnets.sortedByDescending{it.seeds?:0}.mapNotNull{Btih.normalize(it.identity)}.distinct().take(12)}
         val targets=linkedMapOf<String,MutableList<Entry>>()
         for(i in 0 until (rows.maxOfOrNull{it.second.size}?:0)){
             rows.forEach{(entry,hashes)->hashes.getOrNull(i)?.let{hash->targets.getOrPut(hash){mutableListOf()}.add(entry)}}
         }
+        AppDiagnostics.changed("ltx.queue","visible","works" to onlineEntries.size,"hashes" to targets.size,"fast" to fastJobs.size,"slow" to slowJobs.size)
         for((hash,entries) in targets){
-            if(hash in fastJobs||hash in slowJobs||onlineLtx.cached(hash)==false||onlineLtx.retryLater(hash))continue
+            if(hash in fastJobs||hash in slowJobs||onlineLtx.cached(hash)==false)continue
             val cached=onlineLtx.cached(hash)
             if(cached==true||!recent(fastMiss,hash,now)){
                 if(fastJobs.size>=_onlineConcurrency.value)continue
                 startOnlineLtx(hash,entries,false)
-            }else if(_onlineRealtime.value&&slowJobs.size<2&&!recent(slowAttempted,hash,now)){
+            }else if(_onlineRealtime.value&&slowJobs.size<2&&!onlineLtx.retryLater(hash)&&!recent(slowAttempted,hash,now)){
                 startOnlineLtx(hash,entries,true)
             }
         }
