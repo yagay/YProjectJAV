@@ -398,9 +398,10 @@ private fun WorkCover(entry:Entry){
     val known=LocalWorkMagnetHashes.current
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
     val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
-    val hasLtx=WorkMagnetPolicy.hasLtx(entry,LocalWorkLtxHashes.current)
-    LaunchedEffect(entry,owned,hasVariant,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
-        WorkMagnetPolicy.logEntry(entry,known,mirror,"render")
+    val ltxKnown=LocalWorkLtxHashes.current
+    val hasLtx=WorkMagnetPolicy.hasLtx(entry,ltxKnown,mirror.ltxHashes)
+    LaunchedEffect(entry,owned,hasVariant,hasLtx,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
+        WorkMagnetPolicy.logEntry(entry,known,mirror,"render",ltxKnown)
     }
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
@@ -468,9 +469,9 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
     val known=LocalWorkMagnetHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty()
     val rowStatus=WorkMagnetPolicy.rowStatus(magnet,LocalY115Mirror.current,knownHashes=known)
     val owned=rowStatus.ownership
-    val ltx=WorkMagnetPolicy.isLtx(magnet,LocalWorkLtxHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty())
-    LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,LocalY115Mirror.current.live){
-        AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"variantText" to WorkMagnetPolicy.variantDiagnostic(magnet.variant),"qualified" to rowStatus.variant,"owned" to (owned?:"none"))
+    val ltx=WorkMagnetPolicy.isLtx(magnet,LocalWorkLtxHashes.current[WorkMagnetPolicy.key(workUrl)].orEmpty())||WorkMagnetPolicy.isLtx(magnet,LocalY115Mirror.current.ltxHashes)
+    LaunchedEffect(magnet.identity,magnet.variant,owned,rowStatus.variant,ltx,LocalY115Mirror.current.live){
+        AppDiagnostics.changed("magnet.render",AppDiagnostics.id(magnet.identity),"variant" to WorkMagnetPolicy.variantReason(magnet.variant),"length" to magnet.variant.length,"variantText" to WorkMagnetPolicy.variantDiagnostic(magnet.variant),"qualified" to rowStatus.variant,"ltxMatched" to ltx,"namePresent" to magnet.name.isNotBlank(),"owned" to (owned?:"none"))
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val metadata: @Composable () -> Unit = {
