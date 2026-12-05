@@ -8,6 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yagay.yprojectjav.catalog.*
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +24,30 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
     private val mirror = Y115Mirror(app)
     private val workMagnetIndex=WorkMagnetIndex(app)
+    private val onlineLtx=OnlineLtxResolver(app)
+    private val onlinePrefs=app.getSharedPreferences("online_ltx_settings",0)
+    private val _onlineLtxEnabled=MutableStateFlow(onlinePrefs.getBoolean("enabled",false))
+    val onlineLtxEnabled=_onlineLtxEnabled.asStateFlow()
+    fun setOnlineLtxEnabled(enabled:Boolean){onlinePrefs.edit().putBoolean("enabled",enabled).apply();_onlineLtxEnabled.value=enabled}
+    suspend fun scanOnlineLtx(entries:List<Entry>)=withContext(Dispatchers.IO){
+        if(!_onlineLtxEnabled.value)return@withContext
+        // Limit each visible batch, with at most two concurrent works; stop at first positive per work.
+        workMagnetIndex.load()
+        for(batch in entries.distinctBy{it.url}.take(12).chunked(2)){
+            coroutineScope{batch.map{entry->async{
+                if(!_onlineLtxEnabled.value||WorkMagnetPolicy.hasLtx(entry,workLtxHashes.value,_y115.value.ltxHashes))return@async
+                for(magnet in entry.magnets.distinctBy{it.identity}){
+                    if(!_onlineLtxEnabled.value)break
+                    coroutineContext.ensureActive()
+                    val hash=Btih.normalize(magnet.identity)?:continue
+                    if(onlineLtx.resolve(hash)){
+                        workMagnetIndex.record(listOf(entry),setOf(hash))
+                        break
+                    }
+                }
+            }}.awaitAll()}
+        }
+    }
     val workMagnetHashes=workMagnetIndex.hashes
     val workLtxHashes=workMagnetIndex.ltxHashes
     private val _y115 = MutableStateFlow(mirror.initial())
