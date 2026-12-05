@@ -40,7 +40,7 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
             val concurrency by vm.onlineConcurrency.collectAsStateWithLifecycle()
             val realtime by vm.onlineRealtime.collectAsStateWithLifecycle()
             SettingsGroup("LTX 在线解析") {
-                SettingsSwitchRow("在线自动检测",enabled,vm::setOnlineLtxEnabled,"优先当前可见作品及后续2个作品；不下载视频，不提交115任务")
+                SettingsSwitchRow("在线自动检测",enabled,vm::setOnlineLtxEnabled,"仅检测当前可见及后续2个作品中带 AI 标识的磁力；不下载视频，不提交115任务")
                 Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)){
                     Text("快速查询并发",style=MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
