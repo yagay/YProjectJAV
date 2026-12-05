@@ -92,4 +92,24 @@ class WorkMagnetPolicyTest{
         assertEquals(list,WorkMagnetPolicy.visibleEntries(list,true,emptyMap(),live.copy(live=false),now))
         assertEquals(list,WorkMagnetPolicy.visibleEntries(list,true,emptyMap(),live,now+Y115Mirror.MAX_AGE+1))
     }
+    @Test fun onlineLtxOnlyRequestsExplicitAiDecensoredHashes(){
+        val mixed=entry.copy(magnets=listOf(magnet(hash,"AI DECENSORED"),magnet(other)))
+        assertEquals(listOf(hash),WorkMagnetPolicy.onlineLtxCandidates(mixed))
+        assertTrue(WorkMagnetPolicy.onlineLtxCandidates(entry.copy(magnets=listOf(magnet(other,"1080p",name="AI DECENSORED")))).isEmpty())
+    }
+    @Test fun ltxAndAiMustBelongToSameMagnet(){
+        val mixed=entry.copy(magnets=listOf(magnet(hash,"AI DECENSORED"),magnet(other,name="LTX")))
+        assertFalse(WorkMagnetPolicy.hasLtx(mixed,mapOf("/movie/example" to setOf(other))))
+        assertFalse(WorkMagnetPolicy.hasLtx(mixed,emptyMap(),setOf(other)))
+        assertTrue(WorkMagnetPolicy.hasLtx(mixed,emptyMap(),setOf(hash)))
+        assertFalse(WorkMagnetPolicy.isLtx(mixed.magnets[1],setOf(other)))
+    }
+    @Test fun previouslyObservedAiHashRetainsQualification(){
+        val fresh=entry.copy(magnets=listOf(magnet(hash),magnet(other)))
+        val known=mapOf("/movie/example" to setOf(hash))
+        assertEquals(listOf(hash),WorkMagnetPolicy.onlineLtxCandidates(fresh,known.getValue("/movie/example")))
+        assertTrue(WorkMagnetPolicy.hasLtx(fresh,emptyMap(),setOf(hash),known))
+        assertFalse(WorkMagnetPolicy.hasLtx(fresh,emptyMap(),setOf(other),known))
+        assertTrue(WorkMagnetPolicy.hasLtx(entry,mapOf("/movie/example" to setOf(hash)),emptySet(),known))
+    }
 }
