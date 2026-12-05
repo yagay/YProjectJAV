@@ -47,11 +47,11 @@ internal object WorkMagnetPolicy {
         }
         return rows.values.toList()
     }
-    fun ltxHashes(entry:Entry):Set<String> = entry.magnets.filter(LtxMetadata::qualified).mapNotNull{Btih.normalize(it.identity)}.toSet()
+    fun ltxHashes(entry:Entry,verified:Set<String> = emptySet()):Set<String> = entry.magnets.filter{isLtx(it,verified)}.mapNotNull{Btih.normalize(it.identity)}.toSet()
     fun isLtx(magnet:MagnetItem,known:Set<String> = emptySet()):Boolean = LtxMetadata.qualified(magnet)||Btih.normalize(magnet.identity)?.let{it in known}==true
-    fun hasLtx(entry:Entry,known:Map<String,Set<String>>):Boolean {
+    fun hasLtx(entry:Entry,known:Map<String,Set<String>>,verified:Set<String> = emptySet()):Boolean {
         val key=key(entry.url)?:return false
-        return entry.magnets.any{LtxMetadata.qualified(it)}||known[key].orEmpty().isNotEmpty()
+        return entry.magnets.any{isLtx(it,verified)}||known[key].orEmpty().isNotEmpty()
     }
     fun hashes(entry:Entry):Set<String> = entry.magnets.asSequence()
         .filter{isQualifiedVariant(it.variant)}
@@ -61,7 +61,7 @@ internal object WorkMagnetPolicy {
         val key=key(entry.url)?:return false
         return entry.magnets.any{isQualifiedVariant(it.variant)}||known[key].orEmpty().isNotEmpty()
     }
-    fun logEntry(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,where:String){
+    fun logEntry(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,where:String,ltxKnown:Map<String,Set<String>> = emptyMap()){
         if(!AppDiagnostics.enabled.value)return
         val key=key(entry.url)
         val id=AppDiagnostics.id(key?:entry.url)
@@ -71,6 +71,7 @@ internal object WorkMagnetPolicy {
         AppDiagnostics.changed("cover."+where,id,"validKey" to (key!=null),"rows" to rows.size,
             "qualified" to rows.count{isQualifiedVariant(it.variant)},"owned" to rows.count{mirror.status(it.identity,now)!=null},
             "cached" to knownCount,"cachedMatched" to known[key].orEmpty().count{mirror.status(it,now)!=null},"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,known,mirror,now),
+            "ltxRows" to rows.count{isLtx(it,mirror.ltxHashes)},"ltxCached" to ltxKnown[key].orEmpty().size,"ltxBadge" to hasLtx(entry,ltxKnown,mirror.ltxHashes),
             "live" to mirror.live)
         if(where=="detail")rows.take(100).forEach{magnet->
             val match=mirror.match(magnet.identity,now)
@@ -121,12 +122,12 @@ internal class WorkMagnetIndex(context:Context){
         loaded=true
         AppDiagnostics.event("work_index.load","works" to result.size,"hashes" to result.values.sumOf{it.size})
     }
-    @Synchronized fun record(entries:List<Entry>){
+    @Synchronized fun record(entries:List<Entry>,verifiedLtx:Set<String> = emptySet()){
         load()
         val ltxChanged=HashMap<String,Set<String>>()
         for(entry in entries){
             val key=WorkMagnetPolicy.key(entry.url)?:continue
-            val observed=WorkMagnetPolicy.ltxHashes(entry)
+            val observed=WorkMagnetPolicy.ltxHashes(entry,verifiedLtx)
             if(observed.isEmpty())continue
             val prior=ltxChanged[key]?:_ltxHashes.value[key].orEmpty()
             val merged=prior+observed
