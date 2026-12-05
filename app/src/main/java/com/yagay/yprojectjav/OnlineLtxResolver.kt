@@ -42,7 +42,11 @@ internal class OnlineLtxResolver(context:Context) {
         return value>2L && now-value in 0 until RETRY_MS
     }
     private suspend fun save(hash:String,value:Long)=withContext(Dispatchers.IO){
-        if(cached(hash)==null)prefs.edit().putLong(hash,value).apply()
+        if(cached(hash)==null){
+            if(value==1L||value==2L) {
+                if(!prefs.edit().putLong(hash,value).commit())AppDiagnostics.event("ltx.cache_write_failed")
+            } else prefs.edit().putLong(hash,value).apply()
+        }
     }
 
     /** Independent fast cache tier. First hash-verified result wins; cancel redundant requests. */
@@ -93,8 +97,8 @@ internal class OnlineLtxResolver(context:Context) {
         val response=fetch(request,seconds)
         val result=response.data?.let{runCatching{inspect(it)}.getOrNull()}
         val bad=response.code==429||response.code==403||response.code==401||response.code in 500..599||response.error=="timeout"||response.error=="network"||
-            (source=="torrent_metadata"&&response.code in 200..299&&result==null)
-        circuit.finish(source,bad,android.os.SystemClock.elapsedRealtime())
+            (source=="torrent_metadata"&&((response.code in 200..299&&result==null)||response.code in listOf(400,404,405)))
+        if(circuit.finish(source,bad,android.os.SystemClock.elapsedRealtime()))AppDiagnostics.event("ltx.circuit_open","source" to source,"seconds" to 120)
         AppDiagnostics.event("ltx.online","source" to source,"http" to response.code,
             "ms" to (android.os.SystemClock.elapsedRealtime()-start),
             "reason" to (response.error?:if(result==null&&response.code in 200..299)"invalid_or_missing_metadata" else "response"),
@@ -134,11 +138,12 @@ internal class OnlineLtxCircuit {
     private data class State(val failures:Int=0,val until:Long=0L)
     private val states=HashMap<String,State>()
     @Synchronized fun blocked(source:String,now:Long)=states[source]?.until?.let{it>now}==true
-    @Synchronized fun finish(source:String,bad:Boolean,now:Long){
+    @Synchronized fun finish(source:String,bad:Boolean,now:Long):Boolean{
         val old=states[source]?:State()
-        if(old.until>now)return
+        if(old.until>now)return false
         val count=if(bad)(if(old.until>0L)0 else old.failures)+1 else 0
         states[source]=if(count>=3)State(0,now+120_000L) else State(count)
+        return count>=3
     }
 }
 
