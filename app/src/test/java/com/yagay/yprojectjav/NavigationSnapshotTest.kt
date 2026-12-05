@@ -18,4 +18,11 @@ class NavigationSnapshotTest {
         val snapshot=NavigationSnapshot(AppTab.BROWSE,ProfilePage.HOME,AppDialog.MENU)
         assertEquals(AppDialog.NONE,NavigationSnapshot.decode(snapshot.encode()).dialog)
     }
+    @Test fun transientPageDialogsAreNotRestoredWithoutLivePage(){
+        val transient=listOf(AppDialog.FILTER,AppDialog.SORT,AppDialog.LINK_FILTER,AppDialog.JUMP,AppDialog.COVERAGE)
+        transient.forEach{dialog->
+            assertEquals(AppDialog.NONE,NavigationSnapshot.decode(NavigationSnapshot(dialog=dialog).encode()).dialog)
+        }
+        assertEquals(AppDialog.CLEAR_HISTORY,restorableDialog(AppDialog.CLEAR_HISTORY))
+    }
 }

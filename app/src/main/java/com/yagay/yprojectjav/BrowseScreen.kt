@@ -25,7 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -62,7 +61,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
         val address = runCatching { java.net.URI(state.browseRoot) }.getOrNull()
         query = address?.rawQuery?.split("&")?.firstOrNull { it.substringBefore("=") == "searchTerm" }?.substringAfter("=", "")?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
     }
-    val scrollStates = rememberSaveableStateHolder()
+    val scrollStates = rememberSavedPageState()
     val visibleDialog = availableDialog(
         dialog,
         hasPage = page != null,

@@ -42,7 +42,13 @@ internal data class NavigationSnapshot(
             val tab=AppTab.entries.firstOrNull{it.name==values.getOrNull(0)} ?: AppTab.BROWSE
             val profile=ProfilePage.entries.firstOrNull{it.name==values.getOrNull(1)} ?: ProfilePage.HOME
             val dialog=AppDialog.entries.firstOrNull{it.name==values.getOrNull(2)} ?: AppDialog.NONE
-            return NavigationSnapshot(tab,profile,if(dialog==AppDialog.MENU)AppDialog.NONE else dialog)
+            return NavigationSnapshot(tab,profile,restorableDialog(dialog))
         }
     }
+}
+
+/** Page-bound dialogs require a live page; never restore stale input after process recreation. */
+internal fun restorableDialog(dialog:AppDialog):AppDialog = when(dialog){
+    AppDialog.MENU,AppDialog.FILTER,AppDialog.SORT,AppDialog.LINK_FILTER,AppDialog.JUMP,AppDialog.COVERAGE -> AppDialog.NONE
+    else -> dialog
 }
