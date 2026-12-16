@@ -63,6 +63,7 @@ internal object WorkMagnetPolicy {
         return entry.magnets.any{isLtx(it,verified+known[key].orEmpty(),qualified)}||
             qualified.any{it in known[key].orEmpty()||it in verified}
     }
+    fun allHashes(entry:Entry):Set<String> = entry.magnets.mapNotNull{Btih.normalize(it.identity)}.toSet()
     fun hashes(entry:Entry):Set<String> = entry.magnets.asSequence()
         .filter{isQualifiedVariant(it.variant)}
         .mapNotNull{Btih.normalize(it.identity)}.toSet()
@@ -71,16 +72,16 @@ internal object WorkMagnetPolicy {
         val key=key(entry.url)?:return false
         return entry.magnets.any{isQualifiedVariant(it.variant)}||known[key].orEmpty().isNotEmpty()
     }
-    fun logEntry(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,where:String,ltxKnown:Map<String,Set<String>> = emptyMap()){
+    fun logEntry(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,where:String,ltxKnown:Map<String,Set<String>> = emptyMap(),ownership:Map<String,Set<String>> = known){
         if(!AppDiagnostics.enabled.value)return
         val key=key(entry.url)
         val id=AppDiagnostics.id(key?:entry.url)
         val now=System.currentTimeMillis()
         val rows=entry.magnets
-        val knownCount=known[key].orEmpty().size
+        val knownCount=ownership[key].orEmpty().size
         AppDiagnostics.changed("cover."+where,id,"validKey" to (key!=null),"rows" to rows.size,
             "qualified" to rows.count{isQualifiedVariant(it.variant)},"owned" to rows.count{mirror.status(it.identity,now)!=null},
-            "cached" to knownCount,"cachedMatched" to known[key].orEmpty().count{mirror.status(it,now)!=null},"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,known,mirror,now),
+            "cached" to knownCount,"cachedMatched" to ownership[key].orEmpty().count{mirror.status(it,now)!=null},"variantBadge" to hasQualifiedVariant(entry,known),"ownedBadge" to isOwned(entry,ownership,mirror,now),
             "ltxRows" to rows.count{isLtx(it,mirror.ltxHashes,known[key].orEmpty())},"ltxCached" to ltxKnown[key].orEmpty().count{it in (known[key].orEmpty()+hashes(entry))},"ltxBadge" to hasLtx(entry,ltxKnown,mirror.ltxHashes,known),
             "live" to mirror.live)
         if(where=="detail")rows.take(100).forEach{magnet->
@@ -97,11 +98,11 @@ internal object WorkMagnetPolicy {
     fun isOwned(entry:Entry,known:Map<String,Set<String>>,mirror:Y115MirrorState,now:Long=System.currentTimeMillis()):Boolean{
         val key=key(entry.url)?:return false
         // Always use the current mirror/scope, never persist an "owned" boolean.
-        // Both conditions must belong to the same hash, not two magnets on the same work.
-        return entry.magnets.any{rowStatus(it,mirror,now,known[key].orEmpty()).qualifiedOwned} ||
+        return entry.magnets.any{mirror.status(it.identity,now)!=null} ||
             known[key].orEmpty().any{mirror.status(it,now)!=null}
     }
 }
+internal val LocalOwnershipHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
 internal val LocalWorkMagnetHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
 internal val LocalWorkLtxHashes=staticCompositionLocalOf<Map<String,Set<String>>>{emptyMap()}
 
@@ -111,6 +112,9 @@ internal class WorkMagnetIndex(context:Context){
     private val prefs=context.applicationContext.getSharedPreferences("work_magnet_index_qualified_v2",Context.MODE_PRIVATE)
     private val _hashes=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
     val hashes=_hashes.asStateFlow()
+    private val ownershipPrefs=context.applicationContext.getSharedPreferences("work_ownership_hashes_v1",Context.MODE_PRIVATE)
+    private val _ownership=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
+    val ownership=_ownership.asStateFlow()
     private val ltxPrefs=context.applicationContext.getSharedPreferences("work_magnet_index_ltx_v1",Context.MODE_PRIVATE)
     private val _ltxHashes=MutableStateFlow<Map<String,Set<String>>>(emptyMap())
     val ltxHashes=_ltxHashes.asStateFlow()
@@ -125,6 +129,13 @@ internal class WorkMagnetIndex(context:Context){
             }
         }
         _hashes.value=result.toMap()
+        // Existing AI-associated hashes are also valid ownership candidates, never vice versa.
+        val all=result.toMutableMap()
+        ownershipPrefs.all.forEach{(key,value)->
+            val ids=(value as? Set<*>)?.mapNotNull{(it as? String)?.let(Btih::normalize)}.orEmpty()
+            if(key.startsWith("/movie/")&&ids.isNotEmpty())all[key]=all[key].orEmpty()+ids
+        }
+        _ownership.value=all.toMap()
         _ltxHashes.value=ltxPrefs.all.mapNotNull{(key,value)->
             val hashes=(value as? Set<*>)?.mapNotNull{(it as? String)?.let(Btih::normalize)}?.toSet().orEmpty()
             if(key.startsWith("/movie/")&&hashes.isNotEmpty())key to hashes else null
@@ -134,6 +145,19 @@ internal class WorkMagnetIndex(context:Context){
     }
     @Synchronized fun record(entries:List<Entry>,verifiedLtx:Set<String> = emptySet()){
         load()
+        val additions=mutableMapOf<String,Set<String>>()
+        for(entry in entries){
+            val key=WorkMagnetPolicy.key(entry.url)?:continue
+            val prior=additions[key]?:_ownership.value[key].orEmpty()
+            val merged=prior+WorkMagnetPolicy.allHashes(entry)
+            if(merged!=prior)additions[key]=merged
+        }
+        if(additions.isNotEmpty()){
+            val editor=ownershipPrefs.edit()
+            additions.forEach{(key,hashes)->editor.putStringSet(key,hashes)}
+            if(!editor.commit())AppDiagnostics.event("work_index.ownership_persist_failed")
+            _ownership.value=_ownership.value+additions
+        }
         val ltxChanged=HashMap<String,Set<String>>()
         for(entry in entries){
             val key=WorkMagnetPolicy.key(entry.url)?:continue

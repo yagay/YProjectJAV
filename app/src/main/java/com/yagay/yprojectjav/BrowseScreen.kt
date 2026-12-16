@@ -133,7 +133,7 @@ fun BrowseApp(vm: CatalogViewModel = viewModel(),popupMinimized:Boolean=false,re
             when (tab) {
                 AppTab.BROWSE -> {
                     val mirror=LocalY115Mirror.current
-                    val known=LocalWorkMagnetHashes.current
+                    val known=LocalOwnershipHashes.current
                     val header: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                     if (!detailOpen && !ranking) {
@@ -345,7 +345,7 @@ private fun BackToTopColumn(
 @Composable
 private fun EntryGrid(entries: List<Entry>, state: BrowseState, open: (Entry) -> Unit, toggle: (Entry) -> Unit, hasNext: Boolean = false, next: () -> Unit = {}, footerPage: CatalogPage? = null, openPage: (String) -> Unit = {}, header: (@Composable () -> Unit)? = null,hideOwned:Boolean=false,onlineVm:CatalogViewModel?=null) {
     val mirror=LocalY115Mirror.current
-    val known=LocalWorkMagnetHashes.current
+    val known=LocalOwnershipHashes.current
     val visible=remember(entries,hideOwned,known,mirror){WorkMagnetPolicy.visibleEntries(entries,hideOwned,known,mirror)}
     val hiddenCount=entries.size-visible.size
     val grid = rememberLazyGridState()
@@ -435,13 +435,14 @@ private fun PageStrip(page: CatalogPage, open: (String) -> Unit) {
 @Composable
 private fun WorkCover(entry:Entry){
     val mirror=LocalY115Mirror.current
-    val known=LocalWorkMagnetHashes.current
+    val known=LocalOwnershipHashes.current
     val owned=WorkMagnetPolicy.isOwned(entry,known,mirror)
-    val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,known)
+    val ai=LocalWorkMagnetHashes.current
+    val hasVariant=WorkMagnetPolicy.hasQualifiedVariant(entry,ai)
     val ltxKnown=LocalWorkLtxHashes.current
-    val hasLtx=WorkMagnetPolicy.hasLtx(entry,ltxKnown,mirror.ltxHashes,known)
+    val hasLtx=WorkMagnetPolicy.hasLtx(entry,ltxKnown,mirror.ltxHashes,ai)
     LaunchedEffect(entry,owned,hasVariant,hasLtx,mirror.live,known[WorkMagnetPolicy.key(entry.url)]){
-        WorkMagnetPolicy.logEntry(entry,known,mirror,"render",ltxKnown)
+        WorkMagnetPolicy.logEntry(entry,ai,mirror,"render",ltxKnown,known)
     }
     Box(Modifier.fillMaxWidth()){
         CatalogueImage(entry.image,entry.title)
@@ -522,7 +523,7 @@ private fun MagnetRow(magnet: MagnetItem, compact: Boolean = false,workUrl:Strin
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if(owned!=null) Surface(color=MaterialTheme.colorScheme.tertiaryContainer,shape=MaterialTheme.shapes.small){
-                Text(when(owned){"played"->"115 已播放";"saved"->"115 已保存";else->"115 已有"},
+                Text(when(owned){"history"->"115 已下载";"played"->"115 已播放";"saved"->"115 已保存";else->"115 已有"},
                     Modifier.padding(horizontal=6.dp,vertical=2.dp),color=MaterialTheme.colorScheme.onTertiaryContainer,style=MaterialTheme.typography.labelMedium)
             }
             if(ltx) WorkCoverBadge("LTX",androidx.compose.ui.graphics.Color(0xFFB66A20))

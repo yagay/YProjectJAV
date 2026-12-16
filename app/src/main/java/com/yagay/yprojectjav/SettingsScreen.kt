@@ -71,6 +71,7 @@ internal fun SettingsScreen(state:BrowseState,vm:CatalogViewModel,onClearDirecto
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 val time=link.snapshot.syncedAt.takeIf{it>0}?.let{java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}?:"尚未同步"
                 val matched=remember(link){link.snapshot.entries.keys.count{link.status(it)!=null}}
+                SettingsRow("已完成下载历史",subtitle="按磁力去重，文件移动或删除后仍保留记录",trailing={Text(if(link.historySupported)"${link.historyCount()} 条" else "未同步")})
                 SettingsRow("本地磁力索引",trailing={Text("${link.snapshot.entries.size} 条")})
                 SettingsRow("当前匹配范围",trailing={Text("$matched 条")})
                 SettingsRow("最后同步时间",subtitle=time)

@@ -2,6 +2,25 @@ package com.yagay.yprojectjav
 import org.junit.Assert.*
 import org.junit.Test
 class Y115MirrorStateTest {
+    @Test fun historySurvivesLocationExpiryButRequiresLiveAccount(){
+        val hash="a".repeat(40)
+        val now=100000000L
+        val row=Y115Resource("history_downloaded",1L).withLocation("history_temp",1L).withLocation("saved",now)
+        val state=Y115MirrorState(snapshot=Y115Snapshot("v",mapOf(hash to row),now),live=true)
+        val later=now+Y115Mirror.MAX_AGE+1
+        assertEquals("saved",state.status(hash,now))
+        assertEquals("history",state.status(hash,later))
+        assertEquals(1,state.historyCount())
+        assertNull(state.copy(live=false).status(hash,later))
+        assertNull(state.copy(enabled=false).status(hash,later))
+        assertNull(state.copy(snapshot=Y115Snapshot("new",emptyMap(),later)).status(hash,later))
+    }
+    @Test fun locationHistoryRespectsFilters(){
+        val hash="b".repeat(40)
+        val state=Y115MirrorState(snapshot=Y115Snapshot("v",mapOf(hash to Y115Resource("history_saved",1L)),100L),live=true)
+        assertEquals("history",state.status(hash,100L))
+        assertNull(state.copy(includeSaved=false).status(hash,100L))
+    }
     @Test fun onlyFreshLiveSnapshotProducesBadge(){
         val hash="0".repeat(40)
         val now=100000000L

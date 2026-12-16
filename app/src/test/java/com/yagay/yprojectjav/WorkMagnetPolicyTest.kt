@@ -14,21 +14,32 @@ class WorkMagnetPolicyTest{
     private val live=Y115MirrorState(snapshot=Y115Snapshot("v",mapOf(hash to Y115Resource("temp",now)),now),live=true)
     private fun magnet(id:String,variant:String="",name:String="")=MagnetItem("magnet:?xt=urn:btih:"+id,"urn:btih:"+id,name,variant=variant)
 
-    @Test fun sameHashMustMeetBothConditions(){
+    @Test fun ownershipAndAiUseSeparateHashes(){
         val mixed=entry.copy(magnets=listOf(magnet(hash),magnet(other,"AI DECENSORED")))
-        assertFalse(WorkMagnetPolicy.isOwned(mixed,emptyMap(),live,now))
+        assertEquals(setOf(hash,other),WorkMagnetPolicy.allHashes(mixed))
+        assertTrue(WorkMagnetPolicy.isOwned(mixed,emptyMap(),live,now))
         assertEquals(setOf(other),WorkMagnetPolicy.hashes(mixed))
         val matched=entry.copy(magnets=listOf(magnet(hash,"AI DECENSORED"),magnet(other)))
         assertTrue(WorkMagnetPolicy.isOwned(matched,emptyMap(),live,now))
         assertEquals(setOf(hash),WorkMagnetPolicy.hashes(matched))
         assertFalse(WorkMagnetPolicy.isOwned(entry,emptyMap(),live,now))
     }
+    @Test fun ordinaryHistoryWorksOnBareCoverWithoutCreatingAiEvidence(){
+        val detail=entry.copy(magnets=listOf(magnet(hash)))
+        val cache=mapOf("/movie/example" to WorkMagnetPolicy.allHashes(detail))
+        val history=live.copy(snapshot=live.snapshot.copy(entries=mapOf(hash to Y115Resource("history_downloaded",1L))))
+        assertTrue(WorkMagnetPolicy.isOwned(entry,cache,history,now))
+        assertTrue(WorkMagnetPolicy.visibleEntries(listOf(entry),true,cache,history,now).isEmpty())
+        assertTrue(WorkMagnetPolicy.hashes(detail).isEmpty())
+        assertTrue(WorkMagnetPolicy.onlineLtxCandidates(detail).isEmpty())
+        assertFalse(WorkMagnetPolicy.hasLtx(detail,emptyMap(),setOf(hash)))
+    }
     @Test fun onlyExplicitVariantQualifies(){
         assertTrue(WorkMagnetPolicy.isQualifiedVariant(" ai   decensored "))
         assertTrue(WorkMagnetPolicy.isQualifiedVariant("1080p · AI DECENSORED"))
         assertFalse(WorkMagnetPolicy.isQualifiedVariant("NOT AI DECENSORED"))
         assertFalse(WorkMagnetPolicy.isQualifiedVariant("DECENSORED"))
-        assertFalse(WorkMagnetPolicy.isOwned(entry.copy(magnets=listOf(magnet(hash,name="AI DECENSORED"))),emptyMap(),live,now))
+        assertTrue(WorkMagnetPolicy.isOwned(entry.copy(magnets=listOf(magnet(hash,name="AI DECENSORED"))),emptyMap(),live,now))
     }
     @Test fun detailAssociationWorksForCardWithoutMagnets(){
         val cached=mapOf("/movie/example" to WorkMagnetPolicy.hashes(entry.copy(magnets=listOf(magnet(hash,"AI DECENSORED")))))
@@ -37,9 +48,9 @@ class WorkMagnetPolicyTest{
         assertFalse(WorkMagnetPolicy.isOwned(entry.copy(url="https://projectjav.com/movie/other"),cached,live,now))
         assertFalse(WorkMagnetPolicy.isOwned(entry.copy(url="https://example.org/movie/example"),cached,live,now))
     }
-    @Test fun cachedUnownedVariantDoesNotMatchOtherOwnedHash(){
+    @Test fun cachedUnownedVariantDoesNotBlockOrdinaryOwnedHash(){
         val cached=mapOf("/movie/example" to setOf(other))
-        assertFalse(WorkMagnetPolicy.isOwned(entry.copy(magnets=listOf(magnet(hash))),cached,live,now))
+        assertTrue(WorkMagnetPolicy.isOwned(entry.copy(magnets=listOf(magnet(hash))),cached,live,now))
     }
     @Test fun currentMirrorAndScopeControlBadge(){
         val cached=mapOf("/movie/example" to setOf(hash))
@@ -50,7 +61,7 @@ class WorkMagnetPolicyTest{
         assertFalse(WorkMagnetPolicy.isOwned(entry,cached,live,now+Y115Mirror.MAX_AGE+1))
     }
     @Test fun variantBadgeDoesNotRequireOwnedResource(){
-        val variantEntry=entry.copy(magnets=listOf(magnet(other,"AI DECENSORED"),magnet(hash)))
+        val variantEntry=entry.copy(magnets=listOf(magnet(other,"AI DECENSORED")))
         assertTrue(WorkMagnetPolicy.hasQualifiedVariant(variantEntry,emptyMap()))
         assertFalse(WorkMagnetPolicy.isOwned(variantEntry,emptyMap(),live,now))
         assertFalse(WorkMagnetPolicy.hasQualifiedVariant(entry.copy(magnets=listOf(magnet(hash))),emptyMap()))

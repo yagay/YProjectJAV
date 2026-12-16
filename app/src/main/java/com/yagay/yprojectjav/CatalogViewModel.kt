@@ -127,6 +127,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         active[hash]=job
         job.start()
     }
+    val ownershipHashes=workMagnetIndex.ownership
     val workMagnetHashes=workMagnetIndex.hashes
     val workLtxHashes=workMagnetIndex.ltxHashes
     private val _y115 = MutableStateFlow(mirror.initial())
@@ -255,8 +256,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     includeSaved=latest.includeSaved,includePlayed=latest.includePlayed,live=result.live&&latest.enabled)
                 val visible=_state.value
                 val entries=visible.page?.entries.orEmpty()+listOfNotNull(visible.page?.detail)+visible.history+visible.favorites
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){workMagnetIndex.record(entries,result.ltxHashes)}
-                AppDiagnostics.event("mirror.finish","live" to result.live,"total" to result.snapshot.entries.size,"temp" to result.count("temp"),"played" to result.count("played"),"saved" to result.count("saved"),"ms" to (android.os.SystemClock.elapsedRealtime()-started))
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                    workMagnetIndex.record(entries,result.ltxHashes)
+                    AppDiagnostics.event("mirror.finish","historySupported" to result.historySupported,"history" to result.historyCount(),"live" to result.live,"total" to result.snapshot.entries.size,"temp" to result.count("temp"),"played" to result.count("played"),"saved" to result.count("saved"),"ms" to (android.os.SystemClock.elapsedRealtime()-started))
+                }
             }while(pendingMirrorSync&&_y115.value.enabled)
         }
     }
@@ -356,7 +359,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val ownedQualifiedRows=observedEntries.sumOf { entry -> entry.magnets.count { WorkMagnetPolicy.rowStatus(it,_y115.value).qualifiedOwned } }
                 log("COVER_BADGES qualified=$qualifiedRows ownedQualified=$ownedQualifiedRows cachedWorks=${workMagnetHashes.value.size}")
                 AppDiagnostics.event("catalog.parsed","entries" to result.entries.size,"detail" to (detail!=null),"rows" to observedEntries.sumOf{it.magnets.size},"qualified" to qualifiedRows,"ownedQualified" to ownedQualifiedRows,"cachedWorks" to workMagnetHashes.value.size)
-                detail?.let{WorkMagnetPolicy.logEntry(it,workMagnetHashes.value,_y115.value,"detail",workLtxHashes.value) }
+                detail?.let{WorkMagnetPolicy.logEntry(it,workMagnetHashes.value,_y115.value,"detail",workLtxHashes.value,ownershipHashes.value) }
                 val history = if (detail == null) _state.value.history else (listOf(detail) + _state.value.history).distinctBy { it.url }.take(200)
                 if (detail != null) store.save("history", history)
                 val favorites = if (detail != null && _state.value.favorites.any { it.url == detail.url }) _state.value.favorites.map { if (it.url == detail.url) detail else it } else _state.value.favorites

@@ -7,6 +7,8 @@ import com.yagay.yprojectjav.catalog.Btih
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val HISTORY=setOf("history_downloaded","history_temp","history_played","history_saved")
+
 data class Y115Resource(val locations:Map<String,Long>){
     constructor(status:String,verifiedAt:Long):this(mapOf(status to verifiedAt))
     fun withLocation(location:String,verifiedAt:Long):Y115Resource =
@@ -29,24 +31,34 @@ data class Y115MirrorState(
     val resume:Boolean=true,
     val includeSaved:Boolean=true,
     val includePlayed:Boolean=true,
-    val ltxHashes:Set<String> = emptySet()
+    val ltxHashes:Set<String> = emptySet(),
+    val historySupported:Boolean=false
 ){
     data class Match(val status:String?,val reason:String)
     fun match(identity:String,now:Long=System.currentTimeMillis()):Match{
         if(!enabled)return Match(null,"disabled")
         if(!live)return Match(null,"not_live")
-        if(now-snapshot.syncedAt !in 0..Y115Mirror.MAX_AGE)return Match(null,"snapshot_expired")
+        val fresh=now-snapshot.syncedAt in 0..Y115Mirror.MAX_AGE
         val key=Btih.normalize(identity)?:return Match(null,"invalid_hash")
         val entry=snapshot.entries[key]?:return Match(null,"hash_missing")
         val allowed=listOfNotNull("saved".takeIf{includeSaved},"played".takeIf{includePlayed},"temp")
-        val found=allowed.firstOrNull{location->entry.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true}
+        val found=if(!fresh)null else allowed.firstOrNull{location->entry.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true}
+        // A completed download proves past ownership only. Never infer a live folder from it.
+        if(found==null){
+            val history=entry.locations.keys.any{location->
+                location in HISTORY && (location=="history_downloaded"||location.removePrefix("history_") in allowed)
+            }
+            if(history)return Match("history","history_matched")
+            if(!fresh)return Match(null,"snapshot_expired")
+        }
         return Match(found,when{
             found!=null->"matched"
-            entry.locations.any{(location,time)->location !in allowed&&now-time in 0..Y115Mirror.MAX_AGE}->"scope_excluded"
+            entry.locations.any{(location,time)->location in HISTORY || (location !in allowed&&now-time in 0..Y115Mirror.MAX_AGE)}->"scope_excluded"
             else->"record_expired"
         })
     }
     fun status(identity:String,now:Long=System.currentTimeMillis()):String?=match(identity,now).status
+    fun historyCount():Int=snapshot.entries.values.count{resource->resource.locations.keys.any{it in HISTORY}}
     fun count(location:String,now:Long=System.currentTimeMillis()):Int = snapshot.entries.values.count { resource ->
         resource.locations[location]?.let{now-it in 0..Y115Mirror.MAX_AGE}==true
     }
@@ -125,7 +137,7 @@ class Y115Mirror(context:Context){
         // Read the potentially large on-disk mirror on the caller\u0027s IO dispatcher, not during UI startup.
         val previous=if(current.snapshot.version.isBlank())current.copy(snapshot=read()) else current
         val now=System.currentTimeMillis()
-        val uri=URI.buildUpon().apply{if(previous.snapshot.version.isNotBlank())appendQueryParameter("version",previous.snapshot.version)}.build()
+        val uri=URI.buildUpon().appendQueryParameter("history","1").apply{if(previous.snapshot.version.isNotBlank())appendQueryParameter("version",previous.snapshot.version)}.build()
         return try{
             app.contentResolver.query(uri,null,null,null,null)?.use{cursor->
                 check(cursor.moveToFirst()&&cursor.getString(0).isEmpty()){"Invalid snapshot header"}
@@ -157,7 +169,9 @@ class Y115Mirror(context:Context){
                 }
                 if(state=="unchanged")check(prefs.edit().putLong("synced_at",snapshot.syncedAt).putLong("rebuilt_at",snapshot.rebuiltAt).commit())
                 else write(snapshot)
-                previous.copy(snapshot=snapshot,live=true,syncing=false,message=if(rebuilt==0L)"已同步；Y115 初始索引可能仍在建立" else "已同步")
+                val supported=cursor.extras.getBoolean("history_supported")||snapshot.entries.values.any{r->r.locations.keys.any{it in HISTORY}}
+                previous.copy(snapshot=snapshot,live=true,syncing=false,historySupported=supported,
+                    message=if(supported)"已同步文件索引和下载历史" else "仅同步了文件索引，请更新 Y115 以同步下载历史")
             }?:run{AppDiagnostics.event("mirror.provider_null");previous.copy(live=false,syncing=false,message="无法读取 Y115 索引")}
         }catch(e:Exception){
             AppDiagnostics.error("mirror.error",e)
@@ -169,6 +183,6 @@ class Y115Mirror(context:Context){
         val URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/snapshot")
         private val LTX_URI:Uri=Uri.parse("content://com.yagay.y115.magnetindex/ltx-snapshot")
         const val MAX_AGE=24L*60*60*1000
-        private val STATUSES=setOf("temp","played","saved")
+        private val STATUSES=setOf("temp","played","saved")+HISTORY
     }
 }
